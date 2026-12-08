@@ -1,1 +1,8 @@
-
+{
+  "name": "matrixgold",
+  "version": "1.0.0",
+  "start": "node server.js",
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}
