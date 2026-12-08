@@ -1,1 +1,128 @@
-
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MATRIXGOLD</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Courier New',monospace}
+body{background:#000;color:#0f0;min-height:100vh}
+canvas{position:fixed;top:0;left:0;width:100%;height:100%;opacity:.13;z-index:0}
+.tudo{position:relative;z-index:1;max-width:560px;margin:0 auto;padding:12px 12px 60px}
+h1{text-align:center;font-size:20px;letter-spacing:4px;color:#0f0;text-shadow:0 0 10px rgba(0,255,0,.6);margin:6px 0 0}
+.sub{text-align:center;font-size:10px;color:#0a0;letter-spacing:2px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.card{border:1px solid rgba(0,255,0,.25);background:rgba(0,25,0,.72);border-radius:8px;padding:10px}
+.tt{font-size:10px;color:#0a0;letter-spacing:2px}
+.vv{font-size:21px;font-weight:700;text-shadow:0 0 8px rgba(0,255,0,.45)}
+.vm{color:#ff4444;text-shadow:0 0 8px rgba(255,0,0,.4)}
+.vc{color:#41d6ff;text-shadow:0 0 8px rgba(0,190,255,.4)}
+.btn{display:block;width:100%;margin-top:8px;padding:13px;border:1px solid #0f0;border-radius:8px;background:rgba(0,60,0,.35);color:#0f0;font-weight:700;font-size:15px;letter-spacing:1px}
+.btn.on{background:#0f0;color:#000;text-shadow:none}
+.btn.v{border-color:#ff4444;color:#ff7777;background:rgba(60,0,0,.35)}
+.chips{display:flex;gap:6px;margin-top:8px}
+.chip{flex:1;border:1px solid rgba(0,255,0,.3);background:transparent;color:#0a0;border-radius:20px;padding:9px 0;font-size:11px;font-weight:700}
+.chip.on{background:#0f0;color:#000}
+.term{border:1px solid rgba(0,255,0,.3);background:rgba(0,15,0,.85);border-radius:8px;padding:10px;font-size:11px;line-height:1.5;max-height:220px;overflow-y:auto;white-space:pre-wrap;margin-top:10px}
+.pos{border:1px solid #0f0;background:rgba(0,40,0,.8);border-radius:8px;padding:10px;font-size:13px;margin-top:10px;display:none}
+.mini{font-size:10px;color:#0a0;margin-top:8px;text-align:center}
+.res{white-space:pre-wrap;border:1px solid rgba(0,255,0,.3);background:rgba(0,15,0,.8);border-radius:8px;padding:10px;font-size:12px;margin-top:8px;display:none}
+</style>
+</head>
+<body>
+<canvas id="chuva"></canvas>
+<div class="tudo">
+<h1>MATRIXGOLD</h1>
+<div class="sub">PAPER TRADING XAU/USD // SIMULADOR // DINHEIRO FICTICIO</div>
+<div class="grid">
+<div class="card"><div class="tt">PRECO OURO</div><div class="vv" id="preco">--</div></div>
+<div class="card"><div class="tt">RSI 14</div><div class="vv" id="rsi">--</div></div>
+<div class="card"><div class="tt">SALDO</div><div class="vv" id="saldo">--</div></div>
+<div class="card"><div class="tt">P/L TOTAL</div><div class="vv" id="pl">--</div></div>
+<div class="card"><div class="tt">MERCADO</div><div class="vv" id="merc">--</div></div>
+<div class="card"><div class="tt">ROBO</div><div class="vv" id="bot">--</div></div>
+</div>
+<div class="pos" id="posBox"></div>
+<button class="btn" id="bBot" onclick="ligaDesliga()">▶ PAUSADO — TOCAR PRA LIGAR</button>
+<div class="chips">
+<button class="chip" id="cRev" onclick="setModo('reversao')">🔁 REVERSAO</button>
+<button class="chip" id="cTen" onclick="setModo('tendencia')">🚀 TENDENCIA</button>
+</div>
+<div class="chips">
+<button class="chip" id="c11" onclick="setRisco('1to1')">1:1 ($8/$8)</button>
+<button class="chip" id="c12" onclick="setRisco('1to2')">1:2 ($6/$12)</button>
+</div>
+<button class="btn v" onclick="fecharManual()">✖ FECHAR POSICAO MANUAL</button>
+<div class="chips">
+<button class="chip" onclick="pedirIA()">🧠 OPINIAO IA</button>
+<button class="chip" onclick="relatorio()">📋 RELATORIO</button>
+<button class="chip" onclick="resetar()">♻ RESET</button>
+</div>
+<div class="res" id="resIA"></div>
+<div class="term" id="log">aguardando sinal...</div>
+<div class="term" id="hist" style="display:none"></div>
+<div class="mini">SIMULACAO EDUCATIVA — nenhum dinheiro real esta em jogo</div>
+</div>
+<script>
+function $(id){return document.getElementById(id);}
+async function api(u,d){const o=d?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}:null;const r=await fetch(u,o);return r.json();}
+function copiar(t){try{navigator.clipboard.writeText(t);alert('Relatorio copiado! Guarda e me manda dia 15/12!');}catch(e){alert(t);}}
+let E=null;
+async function tick(){try{E=await api('/api/estado');pinta();}catch(e){$('merc').textContent='OFFLINE';}}
+function pinta(){
+if(!E)return;
+$('preco').textContent=E.preco>0?('$'+E.preco.toFixed(2)):'--';
+const el=$('rsi');
+if(E.rsi===null){el.textContent='--';el.className='vv';}
+else{el.textContent=E.rsi+(E.rsi>=80?' 🚨':E.rsi<=20?' 🧊':'');el.className='vv '+(E.rsi>=80?'vm':E.rsi<=20?'vc':'');}
+$('saldo').textContent='$'+E.saldo.toFixed(2);
+const p=E.saldo-10000;const pl=$('pl');
+pl.textContent=(p>=0?'+':'')+(Math.round(p*100)/100).toFixed(2);pl.className='vv '+(p>=0?'':'vm');
+$('merc').textContent=E.mercadoAberto?'ABERTO':'FECHADO';
+$('merc').className='vv '+(E.mercadoAberto?'':'vm');
+$('bot').textContent=E.ligado?'ONLINE':'PAUSADO';$('bot').className='vv '+(E.ligado?'':'vm');
+$('bBot').textContent=E.ligado?'■ LIGADO — TOCAR PRA PAUSAR':'▶ PAUSADO — TOCAR PRA LIGAR';
+$('bBot').className='btn'+(E.ligado?' on':'');
+$('cRev').className='chip'+(E.modo==='reversao'?' on':'');
+$('cTen').className='chip'+(E.modo==='tendencia'?' on':'');
+$('c11').className='chip'+(E.risco==='1to1'?' on':'');
+$('c12').className='chip'+(E.risco==='1to2'?' on':'');
+const pb=$('posBox');
+if(E.pos){pb.style.display='block';const q=E.pos;const vivo=q.lado==='compra'?(E.preco-q.entrada):(q.entrada-E.preco);
+pb.innerHTML='<div class="tt">POSICAO ABERTA — '+q.lado.toUpperCase()+'</div>ENTRADA $'+q.entrada.toFixed(2)+' | AGORA $'+E.preco.toFixed(2)+'<br>SL $'+q.sl.toFixed(2)+' | TP $'+q.tp.toFixed(2)+'<br>P/L VIVO: '+(vivo>=0?'+':'')+vivo.toFixed(2)+' USD';}
+else{pb.style.display='none';}
+$('log').textContent=(E.log||[]).join('\n')||'aguardando sinal...';
+const h=$('hist');
+if(E.historico&&E.historico.length){h.style.display='block';
+h.textContent='== HISTORICO ==\n'+E.historico.map(x=>x.lado.toUpperCase()+' | RSI '+x.rsi+' | '+x.resultado+' | '+(x.pl>=0?'+':'')+x.pl.toFixed(2)+'$ | '+x.durMin+'min').join('\n');}
+else{h.style.display='none';}
+}
+async function ligaDesliga(){E=await api('/api/bot',{ligado:!(E&&E.ligado)});pinta();}
+async function setModo(m){E=await api('/api/config',{modo:m});pinta();}
+async function setRisco(r){E=await api('/api/config',{risco:r});pinta();}
+async function fecharManual(){if(!E||!E.pos){alert('Nenhuma posicao aberta!');return;}E=await api('/api/fechar',{});pinta();}
+async function resetar(){if(confirm('Zerar conta pra 10.000 ficticios?')){E=await api('/api/reset',{});pinta();}}
+async function pedirIA(){
+$('resIA').style.display='block';$('resIA').textContent='consultando a IA...';
+try{const r=await api('/api/ia',{});$('resIA').textContent=r.ok?r.text:'❌ '+r.text;}
+catch(e){$('resIA').textContent='❌ Erro: '+e.message;}
+}
+function relatorio(){
+if(!E){alert('Ainda sem dados!');return;}
+let t='RELATORIO MATRIXGOLD\n\n';
+t+='Saldo: $'+E.saldo.toFixed(2)+' (inicio $10.000)\n';
+t+='P/L: '+(E.saldo-10000>=0?'+':'')+(E.saldo-10000).toFixed(2)+' USD\n';
+t+='Wins: '+E.stats.wins+' | Losses: '+E.stats.losses+' | Tempos: '+E.stats.tempos+'\n';
+t+='Total: '+E.historico.length+' operacoes\n\n';
+E.historico.slice().reverse().forEach(x=>{t+=x.lado.toUpperCase()+' | RSI '+x.rsi+' | '+x.resultado+' | '+(x.pl>=0?'+':'')+x.pl.toFixed(2)+'$ | '+x.durMin+'min\n';});
+copiar(t);
+}
+const cv=$('chuva'),cx=cv.getContext('2d');let col=[];
+function prepara(){cv.width=innerWidth;cv.height=innerHeight;col=Array(Math.floor(innerWidth/14)).fill(0).map(()=>Math.random()*-150);}
+prepara();onresize=prepara;
+const CH='01ｱｲｳｴｵｶｷｸｹｺ$¥£';
+setInterval(function(){cx.fillStyle='rgba(0,0,0,.12)';cx.fillRect(0,0,cv.width,cv.height);cx.fillStyle='#0f0';cx.font='13px monospace';col.forEach(function(v,i){if(v>0){cx.fillText(CH[Math.floor(Math.random()*CH.length)],i*14,v);}col[i]=v>cv.height+Math.random()*500?0:v+16;});},70);
+setInterval(tick,10000);tick();
+</script>
+</body>
+</html>
