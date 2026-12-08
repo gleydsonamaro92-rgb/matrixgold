@@ -265,7 +265,6 @@ app.post('/api/ia', async (req, res) => {
 
 app.listen(PORT, () => { console.log('MatrixGold paper trading no ar!'); carregarEstado(); });
 
-}
 // ===== MATRIXGOLD v1 :: PARTE 2 DE 2 =====
 
 // ===== PAINEL DE CONTROLE (API) =====
