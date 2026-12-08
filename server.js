@@ -264,3 +264,11 @@ app.post('/api/ia', async (req, res) => {
 });
 
 app.listen(PORT, () => { console.log('MatrixGold paper trading no ar!'); carregarEstado(); });
+{
+  "name": "matrixgold",
+  "version": "1.0.0",
+  "start": "node server.js",
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}
