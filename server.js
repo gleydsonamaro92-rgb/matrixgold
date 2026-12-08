@@ -1,6 +1,4 @@
-// ============================================================
-// MATRIXGOLD — robo de paper trading de ouro (simulacao)
-// ============================================================
+// MATRIXGOLD - robo de paper trading de ouro (simulacao educativa)
 const express = require('express');
 const path = require('path');
 
@@ -15,12 +13,9 @@ app.get('/', (req, res) => {
 });
 
 const NAVEGADOR = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
-const CABECALHOS = {
-  'User-Agent': NAVEGADOR,
-  'Accept-Language': 'pt-BR,pt;q=0.9'
-};
+const CABECALHOS = { 'User-Agent': NAVEGADOR, 'Accept-Language': 'pt-BR,pt;q=0.9' };
 
-// ===== COFRE OPCIONAL (mesmas chaves do DivulgaAI, se tiver) =====
+// ===== COFRE OPCIONAL (Upstash, so se tiver as chaves no Render) =====
 function temCofre() {
   const u = (process.env.UPSTASH_URL || '').trim();
   const t = (process.env.UPSTASH_TOKEN || '').trim();
@@ -28,11 +23,11 @@ function temCofre() {
 }
 
 async function redis(comando) {
-  const endereco = String(process.env.UPSTASH_URL).trim().(/\/+$/, '');
-  const r = await fetch(endereco '/', {
+  const endereco = String(process.env.UPSTASH_URL).trim().replace(/\/+$/, '');
+  const r = await fetch(endereco + '/', {
     method: 'POST',
     headers: {
-      'Authorization': 'Bearer ' process.env.UPSTASH_TOKEN,
+      'Authorization': 'Bearer ' + process.env.UPSTASH_TOKEN,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify(comando)
@@ -40,12 +35,8 @@ async function redis(comando) {
   return await r.json();
 }
 
-// ===== REGRAS DO PAPER TRADING =====
-const SL_TP = {
-  '1to1': { sl: 8, tp: 8 },
-  '1to2': { sl: 6, tp: 12 }
-};
-
+// ===== REGRAS =====
+const SL_TP = { '1to1': { sl: 8, tp: 8 }, '1to2': { sl: 6, tp: 12 } };
 const TEMPO_MAX_MS = 60 * 60 * 1000;
 const COOLDOWN_MS = 10 * 60 * 1000;
 
@@ -69,7 +60,7 @@ let ESTADO = {
 
 function logMsg(t) {
   const hora = new Date().toLocaleTimeString('pt-BR');
-  ESTADO.log.unshift('[' hora '] ' t);
+  ESTADO.log.unshift('[' + hora + '] ' + t);
   ESTADO.log = ESTADO.log.slice(0, 60);
 }
 
@@ -89,18 +80,19 @@ async function carregarEstado() {
       if (salvo && salvo.saldo > 0) {
         ESTADO = Object.assign(ESTADO, salvo);
         ESTADO.ligado = false;
-        logMsg('Contas recuperadas do cofre. Bot em pausa - ligue quando quiser.');
+        logMsg('Contas recuperadas do cofre.');
       }
     }
   } catch (e) { }
 }
 
-// ===== RSI (janelas de 5 minutos, periodo 14) =====
+// ===== RSI 14 =====
 function rsiCalc(closes, n) {
   n = n || 14;
-  const c = closes.filter(x typeof x === 'number' && x > 0);
+  const c = closes.filter(x => typeof x === 'number' && x > 0);
   if (c.length < n + 1) return null;
-  let ganhos = 0, perdas = 0;
+  let ganhos = 0;
+  let perdas = 0;
   for (let i = c.length - n; i < c.length; i++) {
     const dif = c[i] - c[i - 1];
     if (dif >= 0) { ganhos += dif; } else { perdas -= dif; }
@@ -110,13 +102,14 @@ function rsiCalc(closes, n) {
   return 100 - (100 / (1 + rs));
 }
 
-// ===== PRECO DO OURO (Yahoo Finance, sem chave) =====
+// ===== PRECO DO OURO =====
 async function pegarOuro() {
   const tentativas = [['XAUUSD=X', 'spot'], ['GC=F', 'futuro ouro COMEX']];
   for (const par of tentativas) {
-    const simbolo = par[0], fonte = par[1];
+    const simbolo = par[0];
+    const fonte = par[1];
     try {
-      const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' encodeURIComponent(simbolo) '?interval=5m&range=5d', { headers: CABECALHOS });
+      const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(simbolo) + '?interval=5m&range=5d', { headers: CABECALHOS });
       if (!r.ok) { continue; }
       const d = await r.json();
       const res = d && d.chart && d.chart.result && d.chart.result[0];
@@ -139,7 +132,7 @@ async function pegarOuro() {
   throw new Error('Sem resposta do preco do ouro agora');
 }
 
-// ===== MECANICA DO BOT =====
+// ===== MECANICA =====
 function plDe(pos, saida) {
   const p = pos.lado === 'compra' ? (saida - pos.entrada) : (pos.entrada - saida);
   return Math.round(p * 100) / 100;
@@ -161,7 +154,7 @@ function fecharPos(saida, motivo) {
     quando: new Date().toISOString()
   });
   ESTADO.historico = ESTADO.historico.slice(0, 100);
-  logMsg(rotulo ': ' pos.lado.toUpperCase() ' fechou @' Number(saida).toFixed(2) ' | P/L ' (pl >= 0 ? '+' : '') pl.toFixed(2) ' USD | saldo ' ESTADO.saldo.toFixed(2));
+  logMsg(rotulo + ': ' + pos.lado.toUpperCase() + ' fechou @' + Number(saida).toFixed(2) + ' | P/L ' + (pl >= 0 ? '+' : '') + pl.toFixed(2) + ' USD | saldo ' + ESTADO.saldo.toFixed(2));
   ESTADO.pos = null;
   ESTADO.ultimoFechamento = Date.now();
 }
@@ -184,7 +177,7 @@ function abrirPos(lado, preco, rsi) {
   const sl = lado === 'compra' ? preco - cfg.sl : preco + cfg.sl;
   const tp = lado === 'compra' ? preco + cfg.tp : preco - cfg.tp;
   ESTADO.pos = { lado: lado, entrada: preco, sl: sl, tp: tp, rsi: rsi, abertoEm: Date.now() };
-  logMsg('ABRIU ' lado.toUpperCase() ' @' preco.toFixed(2) ' | RSI ' rsi ' | SL ' sl.toFixed(2) ' TP ' tp.toFixed(2) ' | risco ' ESTADO.risco);
+  logMsg('ABRIU ' + lado.toUpperCase() + ' @' + preco.toFixed(2) + ' | RSI ' + rsi + ' | SL ' + sl.toFixed(2) + ' / TP ' + tp.toFixed(2) + ' | risco ' + ESTADO.risco);
 }
 
 function checarSinal(preco) {
@@ -199,7 +192,7 @@ function checarSinal(preco) {
   }
 }
 
-// ===== CICLO DO ROBO (a cada 60 segundos) =====
+// ===== CICLO A CADA 60 SEGUNDOS =====
 let OCUPADO = false;
 async function ciclo() {
   if (OCUPADO) return;
@@ -231,58 +224,37 @@ carregarEstado().finally(function () {
   ciclo();
 });
 
-// ===== PAINEL DE CONTROLE (API) =====
-app.get('/api/estado', (req, res) => {
-  res.json(ESTADO);
-});
+// ===== API =====
+app.get('/api/estado', (req, res) => { res.json(ESTADO); });
 
 app.post('/api/bot', async (req, res) => {
   ESTADO.ligado = !!req.body.ligado;
-  logMsg(ESTADO.ligado ? 'BOT LIGADO - modo ' ESTADO.modo ' | risco ' ESTADO.risco : 'BOT DESLIGADO');
+  logMsg(ESTADO.ligado ? 'BOT LIGADO - modo ' + ESTADO.modo + ' / risco ' + ESTADO.risco : 'BOT DESLIGADO');
   await salvarEstado();
   res.json(ESTADO);
 });
 
 app.post('/api/config', async (req, res) => {
-  if (req.body.modo === 'reversao' || req.body.modo === 'tendencia') {
-    ESTADO.modo = req.body.modo;
-    logMsg('Modo: ' ESTADO.modo);
-  }
-  if (req.body.risco === '1to1' || req.body.risco === '1to2') {
-    ESTADO.risco = req.body.risco;
-    logMsg('Risco: ' ESTADO.risco);
-  }
+  if (req.body.modo === 'reversao' || req.body.modo === 'tendencia') { ESTADO.modo = req.body.modo; logMsg('Modo: ' + ESTADO.modo); }
+  if (req.body.risco === '1to1' || req.body.risco === '1to2') { ESTADO.risco = req.body.risco; logMsg('Risco: ' + ESTADO.risco); }
   await salvarEstado();
   res.json(ESTADO);
 });
 
 app.post('/api/fechar', async (req, res) => {
-  if (ESTADO.pos && ESTADO.preco > 0) {
-    fecharPos(ESTADO.preco, 'MANUAL');
-  }
+  if (ESTADO.pos && ESTADO.preco > 0) { fecharPos(ESTADO.preco, 'MANUAL'); }
   await salvarEstado();
   res.json(ESTADO);
 });
 
 app.post('/api/reset', async (req, res) => {
   ESTADO = {
-    ligado: false,
-    modo: 'reversao',
-    risco: '1to1',
-    saldo: 10000,
-    pos: null,
-    historico: [],
-    log: [],
-    preco: ESTADO.preco,
-    fonte: ESTADO.fonte,
-    rsi: ESTADO.rsi,
-    mercadoAberto: ESTADO.mercadoAberto,
-    atualizado: ESTADO.atualizado,
-    ultimoFechamento: 0,
-    stats: { wins: 0, losses: 0, tempos: 0 },
-    erro: ''
+    ligado: false, modo: 'reversao', risco: '1to1', saldo: 10000, pos: null,
+    historico: [], log: [], preco: ESTADO.preco, fonte: ESTADO.fonte, rsi: ESTADO.rsi,
+    mercadoAberto: ESTADO.mercadoAberto, atualizado: ESTADO.atualizado, ultimoFechamento: 0,
+    stats: { wins: 0, losses: 0, tempos: 0 }, erro: ''
   };
-  logMsg('Conta reiniciada: 10.000 ficticios. Historico zerado.');
+  logMsg('Conta reiniciada: 10.000 ficticios.');
   await salvarEstado();
   res.json(ESTADO);
 });
@@ -290,41 +262,29 @@ app.post('/api/reset', async (req, res) => {
 app.post('/api/ia', (req, res) => {
   const t = [];
   t.push('== ANALISE MATRIXGOLD ==');
-  t.push('Ouro agora: ' (ESTADO.preco > 0 ? '$' ESTADO.preco.toFixed(2) : 'coletando...') (ESTADO.fonte ? ' (' ESTADO.fonte ')' : ''));
-  t.push('RSI 14: ' (ESTADO.rsi === null ? 'coletando velas...' : String(ESTADO.rsi)));
-  t.push('Mercado: ' (ESTADO.mercadoAberto ? 'ABERTO' : 'FECHADO'));
-  t.push('Modo: ' ESTADO.modo ' | risco: ' ESTADO.risco);
-  t.push('Posicao: ' (ESTADO.pos ? ESTADO.pos.lado.toUpperCase() ' @ $' ESTADO.pos.entrada.toFixed(2) : 'nenhuma'));
-  t.push('Saldo: $' ESTADO.saldo.toFixed(2));
-  t.push('');
+  t.push('Ouro agora: ' + (ESTADO.preco > 0 ? '$' + ESTADO.preco.toFixed(2) : 'coletando...'));
+  t.push('RSI 14: ' + (ESTADO.rsi === null ? 'coletando velas...' : String(ESTADO.rsi)));
+  t.push('Mercado: ' + (ESTADO.mercadoAberto ? 'ABERTO' : 'FECHADO'));
+  t.push('Modo: ' + ESTADO.modo + ' / risco: ' + ESTADO.risco);
   let conselho = '';
   if (ESTADO.rsi === null) {
-    conselho = 'Preciso de mais velas para opinar. Tente de novo em alguns minutos.';
+    conselho = 'Preciso de mais velas para opinar.';
   } else if (ESTADO.rsi >= 80) {
-    conselho = ESTADO.modo === 'tendencia'
-      ? 'RSI ' ESTADO.rsi ': forca compradora dominante. No modo TENDENCIA o bot COMPRARIA aqui.'
-      : 'RSI ' ESTADO.rsi ': sobrecompra extrema. No modo REVERSAO o bot VENDERIA aqui, apostando em queda.';
+    conselho = ESTADO.modo === 'tendencia' ? 'RSI ' + ESTADO.rsi + ': forca compradora. No modo TENDENCIA o bot COMPRARIA.' : 'RSI ' + ESTADO.rsi + ': sobrecompra extrema. No modo REVERSAO o bot VENDERIA.';
   } else if (ESTADO.rsi <= 20) {
-    conselho = ESTADO.modo === 'tendencia'
-      ? 'RSI ' ESTADO.rsi ': pressao vendedora dominante. No modo TENDENCIA o bot VENDERIA aqui.'
-      : 'RSI ' ESTADO.rsi ': sobrevenda extrema. No modo REVERSAO o bot COMPRARIA aqui, apostando em rebote.';
+    conselho = ESTADO.modo === 'tendencia' ? 'RSI ' + ESTADO.rsi + ': pressao vendedora. No modo TENDENCIA o bot VENDERIA.' : 'RSI ' + ESTADO.rsi + ': sobrevenda extrema. No modo REVERSAO o bot COMPRARIA.';
   } else {
-    conselho = 'RSI ' ESTADO.rsi ': zona neutra. O bot so age em extremos (>= 80 ou <= 20). Paciencia.';
+    conselho = 'RSI ' + ESTADO.rsi + ': zona neutra. O bot so age em extremos.';
   }
-  if (!ESTADO.mercadoAberto) {
-    conselho += ' Obs.: mercado fechado agora - o bot nao opera fora da sessao.';
-  }
-  t.push('Opiniao: ' conselho);
-  t.push('');
-  t.push('Lembrete: simulacao educativa, dinheiro ficticio.');
+  if (!ESTADO.mercadoAberto) { conselho = conselho + ' Obs.: mercado fechado agora.'; }
+  t.push('Opiniao: ' + conselho);
+  t.push('Simulacao educativa, dinheiro ficticio.');
   res.json({ ok: true, text: t.join('\n') });
 });
 
-app.get('/api/pulse', (req, res) => {
-  res.json({ ok: true, t: Date.now() });
-});
+app.get('/api/pulse', (req, res) => { res.json({ ok: true, t: Date.now() }); });
 
-// ===== SERVIDOR NO AR (UMA UNICA VEZ!) =====
+// ===== SERVIDOR NO AR (UMA UNICA VEZ) =====
 app.listen(PORT, () => {
   console.log('MatrixGold paper trading no ar!');
 });
