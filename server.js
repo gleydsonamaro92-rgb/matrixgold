@@ -110,6 +110,7 @@ function rsiCalc(closes, n) {
 // ===== CICLO A CADA 60 SEGUNDOS =====
 ... 
 app.listen(PORT, ...)          ← no finalete, uma vez só!
+
 // ===== MECANICA =====
 function plDe(pos, saida) {
   const p = pos.lado === 'compra' ? (saida - pos.entrada) : (pos.entrada - saida);
