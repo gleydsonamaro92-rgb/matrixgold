@@ -102,6 +102,89 @@ function rsiCalc(closes, n) {
   return 100 - (100 / (1 + rs));
 }
 
+// ===== ESPELHO BINANCE =====
+const crypto = require('crypto');
+const ESPELHO_MODO = process.env.BINANCE_MODO || 'desligado';
+const ESPELHO_KEY = process.env.BINANCE_KEY || '';
+const ESPELHO_SECRET = process.env.BINANCE_SECRET || '';
+const ESPELHO_PAR = process.env.BINANCE_PAR || 'PAXGUSDT';
+const ESPELHO_USDT = Number(process.env.BINANCE_ORDEM_USDT || '20');
+
+function espelhoUrl() {
+  if (ESPELHO_MODO === 'demo') return 'https://demo-api.binance.com';
+  if (ESPELHO_MODO === 'real') return 'https://api.binance.com';
+  return '';
+}
+
+function espelhoAtivo() {
+  return (ESPELHO_MODO === 'demo' || ESPELHO_MODO === 'real') && ESPELHO_KEY && ESPELHO_SECRET;
+}
+
+async function espelhoChamada(metodo, caminho, params) {
+  if (!espelhoAtivo()) return null;
+  try {
+    const p = Object.assign({}, params || {});
+    p.timestamp = Date.now();
+    p.recvWindow = 20000;
+    const qs = new URLSearchParams(p).toString();
+    const sig = crypto.createHmac('sha256', ESPELHO_SECRET).update(qs).digest('hex');
+    const r = await fetch(espelhoUrl() + caminho + '?' + qs + '&signature=' + sig, {
+      method: metodo,
+      headers: Object.assign({}, CABECALHOS, { 'X-MBX-APIKEY': ESPELHO_KEY })
+    });
+    return await r.json();
+  } catch (e) { return null; }
+}
+
+async function espelhoSaldo(ativo) {
+  const conta = await espelhoChamada('GET', '/api/v3/account', {});
+  if (!conta || !conta.balances) return 0;
+  let total = 0;
+  for (const b of conta.balances) {
+    if (b.asset === ativo) { total = Number(b.free) + Number(b.locked); }
+  }
+  return total;
+}
+
+async function espelhoComprar() {
+  return await espelhoChamada('POST', '/api/v3/order', {
+    symbol: ESPELHO_PAR, side: 'BUY', type: 'MARKET', quoteOrderQty: ESPELHO_USDT
+  });
+}
+
+async function espelhoVender() {
+  const ativo = ESPELHO_PAR.replace('USDT', '');
+  const tem = await espelhoSaldo(ativo);
+  const qty = Math.floor(tem * 1000) / 1000;
+  if (qty <= 0) return null;
+  return await espelhoChamada('POST', '/api/v3/order', {
+    symbol: ESPELHO_PAR, side: 'SELL', type: 'MARKET', quantity: qty
+  });
+}
+
+setInterval(async function () {
+  if (!espelhoAtivo()) return;
+  try {
+    const r = await fetch('http://127.0.0.1:' + PORT + '/api/estado', { headers: CABECALHOS });
+    const d = await r.json();
+    const lado = (d.pos && d.pos.lado) ? String(d.pos.lado).toLowerCase() : '';
+    const sinal = (lado.indexOf('com') !== -1 || lado.indexOf('buy') !== -1) ? 'comprado' : 'nada';
+    const ativo = ESPELHO_PAR.replace('USDT', '');
+    const temNaBinance = await espelhoSaldo(ativo);
+
+    if (sinal === 'comprado' && temNaBinance <= 0) {
+      const res = await espelhoComprar();
+      if (res && res.orderId) { console.log('ESPELHO ' + ESPELHO_MODO + ': COMPRA feita, ordem ' + res.orderId); }
+      else { console.log('ESPELHO ' + ESPELHO_MODO + ': compra falhou: ' + JSON.stringify(res)); }
+    }
+    if (sinal === 'nada' && temNaBinance > 0) {
+      const res = await espelhoVender();
+      if (res && res.orderId) { console.log('ESPELHO ' + ESPELHO_MODO + ': VENDA feita, ordem ' + res.orderId); }
+      else { console.log('ESPELHO ' + ESPELHO_MODO + ': venda falhou: ' + JSON.stringify(res)); }
+    }
+  } catch (e) { }
+}, 60000);
+
 // ===== PRECO DO OURO =====
 function mercadoOuroAberto() {
   const agora = new Date();
