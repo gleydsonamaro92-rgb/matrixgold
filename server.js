@@ -102,83 +102,14 @@ function rsiCalc(closes, n) {
   return 100 - (100 / (1 + rs));
 }
 
-// ===== PRECO DO OURO =====
-function mercadoOuroAberto() {
-  const agora = new Date();
-  const dia = agora.getUTCDay();
-  const hora = agora.getUTCHours() + (agora.getUTCMinutes() / 60);
-  if (dia === 6) return false;
-  if (dia === 0 && hora < 23) return false;
-  if (dia === 5 && hora >= 22) return false;
-  return true;
-}
-
-async function pegarOuro() {
-  // FONTE 1: Binance PAXG (ouro tokenizado 1:1, liberado pra servidores)
-  try {
-    const r = await fetch('https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=100', { headers: CABECALHOS });
-    if (r.ok) {
-      const velas = await r.json();
-      if (velas && velas.length >= 15) {
-        const closes = [];
-        for (const v of velas) {
-          const c = Number(v[4]);
-          if (c > 0) { closes.push(c); }
-        }
-        const preco = closes[closes.length - 1];
-        const tstamp = Number(velas[velas.length - 1][6]);
-        const aberto = tstamp > 0 && (Date.now() - tstamp) < 30 * 60 * 1000;
-        return { preco: preco, closes: closes, aberto: aberto && mercadoOuroAberto(), fonte: 'PAXG/USD' };
-      }
-    }
-  } catch (e) { }
-
-  // FONTE 2: Coinbase PAXG (reserva)
-  try {
-    const r = await fetch('https://api.exchange.coinbase.com/products/PAXG-USD/candles?granularity=300', { headers: CABECALHOS });
-    if (r.ok) {
-      const velas = await r.json();
-      if (velas && velas.length >= 15) {
-        const closes = [];
-        for (let i = velas.length - 1; i >= 0; i--) {
-          const c = Number(velas[i][4]);
-          if (c > 0) { closes.push(c); }
-        }
-        const preco = closes[closes.length - 1];
-        return { preco: preco, closes: closes, aberto: mercadoOuroAberto(), fonte: 'PAXG Coinbase' };
-      }
-    }
-  } catch (e) { }
-
-  // FONTE 3: Yahoo (se um dia desbloquear)
-  const tentativas = [['XAUUSD=X', 'spot'], ['GC=F', 'futuro ouro COMEX']];
-  for (const par of tentativas) {
-    const simbolo = par[0];
-    const fonte = par[1];
-    try {
-      const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(simbolo) + '?interval=5m&range=5d', { headers: CABECALHOS });
-      if (!r.ok) { continue; }
-      const d = await r.json();
-      const res = d && d.chart && d.chart.result && d.chart.result[0];
-      if (!res) { continue; }
-      const meta = res.meta || {};
-      const ts = res.timestamp || [];
-      const closes = (res.indicators && res.indicators.quote && res.indicators.quote[0] && res.indicators.quote[0].close) || [];
-      let preco = meta.regularMarketPrice;
-      if (!preco) {
-        for (let i = closes.length - 1; i >= 0; i--) {
-          if (closes[i]) { preco = closes[i]; break; }
-        }
-      }
-      if (!preco || preco <= 0) { continue; }
-      const tstamp = meta.regularMarketTime ? (meta.regularMarketTime * 1000) : ((ts[ts.length - 1] || 0) * 1000);
-      const aberto = tstamp > 0 && (Date.now() - tstamp) < 30 * 60 * 1000;
-      return { preco: preco, closes: closes, aberto: aberto, fonte: fonte };
-    } catch (e) { }
-  }
-  throw new Error('Sem resposta do preco do ouro agora');
-}
-
+// ===== COFRE OPCIONAL =====
+// ===== REGRAS =====
+// ===== RSI 14 =====
+// ===== PRECO DO OURO =====   ← o NOVO que tu acabou de colar
+// ===== MECANICA =====         ← intacto!
+// ===== CICLO A CADA 60 SEGUNDOS =====
+... 
+app.listen(PORT, ...)          ← no finalete, uma vez só!
 // ===== MECANICA =====
 function plDe(pos, saida) {
   const p = pos.lado === 'compra' ? (saida - pos.entrada) : (pos.entrada - saida);
