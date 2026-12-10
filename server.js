@@ -1,228 +1,210 @@
-// MATRIXGOLD — MULTI-PARES v2 (server.js) — validacao a prova de bala
-const http = require('http');
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
+// MATRIXGOLD v3 — server.js — espelho Binance + pagina /config (chaves via navegador)
+const http=require('http'),crypto=require('crypto'),fs=require('fs'),path=require('path');
+const PORT=process.env.PORT||3000;
+const CAB={'User-Agent':'Mozilla/5.0','Accept':'application/json'};
+const FAVORITOS=['PAXGUSDT','BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT','XRPUSDT','ADAUSDT','DOGEUSDT','LINKUSDT','AVAXUSDT','DOTUSDT','LTCUSDT','TRXUSDT'];
 
-const PORT = process.env.PORT || 3000;
-const CAB = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Accept': 'application/json' };
-const FAVORITOS = ['PAXGUSDT','BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT','XRPUSDT','ADAUSDT','DOGEUSDT','LINKUSDT','AVAXUSDT','DOTUSDT','LTCUSDT','TRXUSDT'];
+const estado={ligado:false,modo:'reversao',risco:'1to1',saldo:10000,pos:null,historico:[],log:[],preco:0,fonte:'',rsi:50,atualizado:0,ultimoFechamento:0,stats:{wins:0,losses:0},erro:'',par:'PAXGUSDT'};
+let velas=[],rsiAnterior=50;
+const RSI_P=14,ALVO=0.006,STOP=0.006,APOSTA=1000;
 
-const estado = {
-  ligado:false, modo:'reversao', risco:'1to1', saldo:10000,
-  pos:null, historico:[], log:[], preco:0, fonte:'', rsi:50,
-  mercadoAberto:true, atualizado:0, ultimoFechamento:0,
-  stats:{wins:0,losses:0,tempos:0}, erro:'', par:'PAXGUSDT'
-};
-let velas = []; let rsiAnterior = 50;
-const RSI_P = 14, ALVO_PCT = 0.006, STOP_PCT = 0.006, APOSTA_USD = 1000;
+const ARQ_CH=path.join(__dirname,'chaves.json');
+const ARQ_EST=path.join(__dirname,'estado.json');
+let ch={modo:'desligado',key:'',secret:'',pin:'',ordem:20};
+function carregaCh(){try{if(fs.existsSync(ARQ_CH))ch=Object.assign({modo:'desligado',key:'',secret:'',pin:'',ordem:20},JSON.parse(fs.readFileSync(ARQ_CH,'utf8')));}catch(e){}}
+function salvaCh(){try{fs.writeFileSync(ARQ_CH,JSON.stringify(ch));}catch(e){}}
+function conf(){return{modo:process.env.BINANCE_MODO||ch.modo,key:process.env.BINANCE_KEY||ch.key,secret:process.env.BINANCE_SECRET||ch.secret,usdt:Number(process.env.BINANCE_ORDEM_USDT||ch.ordem||20)};}
+function bUrl(){const m=conf().modo;return m==='demo'?'https://testnet.binance.vision':'https://api.binance.com';}
+function espAtivo(){const c=conf();return(c.modo==='demo'||c.modo==='real')&&c.key&&c.secret;}
 
-function anota(m){ const l=new Date().toISOString()+' | '+m; estado.log.push(l); if(estado.log.length>60) estado.log=estado.log.slice(-60); console.log('LOG: '+m); }
-function salva(){ try{ fs.writeFileSync(path.join(__dirname,'estado.json'), JSON.stringify(estado)); }catch(e){} }
-function carrega(){ try{ const a=path.join(__dirname,'estado.json'); if(fs.existsSync(a)) Object.assign(estado, JSON.parse(fs.readFileSync(a,'utf8'))); }catch(e){} if(!estado.par) estado.par='PAXGUSDT'; }
+function anota(m){estado.log.push(new Date().toISOString()+' | '+m);if(estado.log.length>60)estado.log=estado.log.slice(-60);console.log('LOG: '+m);}
+function salva(){try{fs.writeFileSync(ARQ_EST,JSON.stringify(estado));}catch(e){}}
+function carrega(){try{if(fs.existsSync(ARQ_EST))Object.assign(estado,JSON.parse(fs.readFileSync(ARQ_EST,'utf8')));}catch(e){}if(!estado.par)estado.par='PAXGUSDT';}
 
-function calcRSI(f){ if(f.length<RSI_P+1) return 50; const u=f.slice(-(RSI_P+1)); let g=0,p=0; for(let i=1;i<u.length;i++){ const d=u[i]-u[i-1]; if(d>=0) g+=d; else p-=d; } if(p===0) return 100; return Math.round((100-100/(1+g/p))*100)/100; }
+function rsiCalc(f){if(f.length<RSI_P+1)return 50;const u=f.slice(-(RSI_P+1));let g=0,p=0;for(let i=1;i<u.length;i++){const d=u[i]-u[i-1];if(d>=0)g+=d;else p-=d;}if(p===0)return 100;return Math.round((100-100/(1+g/p))*100)/100;}
 
-async function buscaPreco(){
-  const par = estado.par || 'PAXGUSDT';
+async function pegaPreco(){
+  const par=estado.par||'PAXGUSDT';
   try{
-    const r = await fetch('https://api.binance.com/api/v3/klines?symbol='+par+'&interval=5m&limit=100', { headers: CAB });
-    const d = await r.json();
-    if(!Array.isArray(d) || d.length<20) throw new Error('resposta estranha');
-    velas = d.map(v=>Number(v[4]));
-    estado.preco = velas[velas.length-1];
-    estado.fonte = par.replace('USDT','/USDT');
-    estado.rsi = calcRSI(velas);
-    estado.mercadoAberto = true;
-    estado.atualizado = Date.now();
-    if(estado.erro!==''){ estado.erro=''; anota('Preco voltou: '+par); }
-  }catch(e){
-    if(par==='PAXGUSDT'){
-      try{ const r2=await fetch('https://api.coinbase.com/v2/prices/PAXG-USD/spot',{headers:CAB}); const d2=await r2.json(); const p2=Number(d2.data.amount); if(p2>0){ estado.preco=p2; estado.fonte='Coinbase PAXG'; estado.mercadoAberto=true; estado.atualizado=Date.now(); estado.erro=''; } }catch(e2){ estado.erro='Sem resposta: '+e.message; }
-    } else estado.erro='Sem resposta: '+e.message;
-  }
+    const r=await fetch('https://api.binance.com/api/v3/klines?symbol='+par+'&interval=5m&limit=100',{headers:CAB});
+    const d=await r.json();
+    if(!Array.isArray(d)||d.length<20)throw new Error('resposta estranha');
+    velas=d.map(v=>Number(v[4]));
+    estado.preco=velas[velas.length-1];estado.fonte=par.replace('USDT','/USDT');
+    estado.rsi=rsiCalc(velas);estado.atualizado=Date.now();estado.erro='';
+  }catch(e){estado.erro='Sem resposta: '+e.message;}
 }
 
 function abrePos(lado){
-  if(Date.now()-estado.ultimoFechamento < 5*60*1000) return;
+  if(Date.now()-estado.ultimoFechamento<5*60*1000)return;
   const en=estado.preco;
-  const al = lado==='compra' ? en*(1+ALVO_PCT) : en*(1-ALVO_PCT);
-  const st = lado==='compra' ? en*(1-STOP_PCT) : en*(1+STOP_PCT);
-  estado.pos = { lado:lado, entrada:en, abertura:Date.now(), alvo:al, stop:st, aposta:APOSTA_USD, par:estado.par };
+  const al=lado==='compra'?en*(1+ALVO):en*(1-ALVO);
+  const st=lado==='compra'?en*(1-STOP):en*(1+STOP);
+  estado.pos={lado,entrada:en,abertura:Date.now(),alvo:al,stop:st,aposta:APOSTA,par:estado.par};
   anota('ABRIU '+lado.toUpperCase()+' '+estado.par+' a '+en.toFixed(4)+' | alvo '+al.toFixed(4)+' | stop '+st.toFixed(4));
   salva();
 }
 function fechaPos(saida,motivo){
-  const p=estado.pos; if(!p) return;
+  const p=estado.pos;if(!p)return;
   const un=p.aposta/p.entrada;
-  let r = p.lado==='compra' ? (saida-p.entrada)*un : (p.entrada-saida)*un;
-  r = Math.round(r*100)/100;
-  estado.saldo = Math.round((estado.saldo+r)*100)/100;
-  if(r>=0) estado.stats.wins++; else estado.stats.losses++;
-  const durou=(Date.now()-p.abertura)/60000;
-  estado.historico.push({ par:p.par, lado:p.lado, entrada:p.entrada, saida:saida, resultado:r, motivo:motivo, durouMin:Math.round(durou) });
-  if(estado.historico.length>100) estado.historico=estado.historico.slice(-100);
-  estado.pos=null; estado.ultimoFechamento=Date.now();
-  anota('FECHOU ('+motivo+'): '+(r>=0?'+':'')+r+' USD | saldo '+estado.saldo);
-  salva();
+  let r=p.lado==='compra'?(saida-p.entrada)*un:(p.entrada-saida)*un;
+  r=Math.round(r*100)/100;
+  estado.saldo=Math.round((estado.saldo+r)*100)/100;
+  if(r>=0)estado.stats.wins++;else estado.stats.losses++;
+  estado.historico.push({par:p.par,lado:p.lado,entrada:p.entrada,saida:saida,resultado:r,motivo,durouMin:Math.round((Date.now()-p.abertura)/60000)});
+  if(estado.historico.length>100)estado.historico=estado.historico.slice(-100);
+  estado.pos=null;estado.ultimoFechamento=Date.now();
+  anota('FECHOU ('+motivo+'): '+(r>=0?'+':'')+r+' USD | saldo '+estado.saldo);salva();
 }
-function pensa(){
-  if(!estado.ligado){ rsiAnterior=estado.rsi; return; }
-  if(estado.preco<=0) return;
+async function pensa(){
+  if(!estado.ligado){rsiAnterior=estado.rsi;return;}
+  if(estado.preco<=0){rsiAnterior=estado.rsi;return;}
   if(!estado.pos){
-    if(rsiAnterior>=70 && estado.rsi<70) abrePos('venda');
-    else if(rsiAnterior<=30 && estado.rsi>30) abrePos('compra');
-  } else {
+    if(rsiAnterior>=70&&estado.rsi<70)abrePos('venda');
+    else if(rsiAnterior<=30&&estado.rsi>30)abrePos('compra');
+  }else{
     const p=estado.pos;
-    if(p.lado==='compra'){
-      if(estado.preco>=p.alvo) fechaPos(p.alvo,'alvo');
-      else if(estado.preco<=p.stop) fechaPos(p.stop,'stop');
-    } else {
-      if(estado.preco<=p.alvo) fechaPos(p.alvo,'alvo');
-      else if(estado.preco>=p.stop) fechaPos(p.stop,'stop');
-    }
+    if(p.lado==='compra'){if(estado.preco>=p.alvo)fechaPos(p.alvo,'alvo');else if(estado.preco<=p.stop)fechaPos(p.stop,'stop');}
+    else{if(estado.preco<=p.alvo)fechaPos(p.alvo,'alvo');else if(estado.preco>=p.stop)fechaPos(p.stop,'stop');}
   }
   rsiAnterior=estado.rsi;
 }
 
-// ---------------- ESPELHO BINANCE ----------------
-const ESP_MODO=process.env.BINANCE_MODO||'desligado';
-const ESP_KEY=process.env.BINANCE_KEY||'';
-const ESP_SECRET=process.env.BINANCE_SECRET||'';
-const ESP_USDT=Number(process.env.BINANCE_ORDEM_USDT||'20');
-function espPar(){ return estado.par||'PAXGUSDT'; }
-function espUrl(){ return ESP_MODO==='demo'?'https://testnet.binance.vision':ESP_MODO==='real'?'https://api.binance.com':''; }
-function espAtivo(){ return (ESP_MODO==='demo'||ESP_MODO==='real') && ESP_KEY!=='' && ESP_SECRET!==''; }
-async function espChamada(metodo,caminho,params){
-  if(!espAtivo()) return null;
+// -------- ESPELHO BINANCE --------
+async function espChamada(met,cam,params){
+  if(!espAtivo())return null;
   try{
-    const p=Object.assign({},params||{}); p.timestamp=Date.now(); p.recvWindow=20000;
+    const p=Object.assign({},params||{});p.timestamp=Date.now();p.recvWindow=20000;
     const qs=new URLSearchParams(p).toString();
-    const sig=crypto.createHmac('sha256',ESP_SECRET).update(qs).digest('hex');
-    const r=await fetch(espUrl()+caminho+'?'+qs+'&signature='+sig,{method:metodo,headers:{'User-Agent':'Mozilla/5.0','X-MBX-APIKEY':ESP_KEY}});
+    const sig=crypto.createHmac('sha256',conf().secret).update(qs).digest('hex');
+    const r=await fetch(bUrl()+cam+'?'+qs+'&signature='+sig,{method:met,headers:{'User-Agent':'Mozilla/5.0','X-MBX-APIKEY':conf().key}});
     return await r.json();
-  }catch(e){ return null; }
+  }catch(e){return null;}
+}
+async function espTeste(){
+  const r=await espChamada('GET','/api/v3/account',{});
+  if(r&&Array.isArray(r.balances)){
+    let u=0;r.balances.forEach(b=>{if(b.asset==='USDT')u+=Number(b.free)+Number(b.locked);});
+    return{ok:true,msg:'CONECTADO ✅ Saldo USDT: '+u.toFixed(2)};
+  }
+  if(r&&r.code){
+    let x='';
+    if(r.code===-2015||r.code===-2014)x=' → confere KEY/SECRET e deixa IP como Unrestricted';
+    if(r.code===-2018)x=' → ativa Spot Trading na chave';
+    return{ok:false,msg:'Binance recusou ('+r.code+' - '+r.msg+')'+x};
+  }
+  return{ok:false,msg:'Binance nao respondeu — confere KEY e SECRET'};
 }
 async function espSaldo(ativo){
-  const c=await espChamada('GET','/api/v3/account',{});
-  if(!c||!c.balances) return 0;
-  let t=0; for(const b of c.balances){ if(b.asset===ativo) t=Number(b.free)+Number(b.locked); }
+  const r=await espChamada('GET','/api/v3/account',{});
+  if(!r||!Array.isArray(r.balances))return 0;
+  let t=0;for(const b of r.balances){if(b.asset===ativo)t=Number(b.free)+Number(b.locked);}
   return t;
 }
-async function espVenderTudo(tem,par){
+async function espVende(tem,par){
   try{
-    const r=await fetch(espUrl()+'/api/v3/exchangeInfo?symbol='+par,{headers:CAB});
-    const d=await r.json();
-    let step=0.001;
-    (d.symbols||[]).forEach(s=>(s.filters||[]).forEach(f=>{ if(f.filterType==='LOT_SIZE') step=Number(f.stepSize); }));
-    const casas=Math.round(1/step);
-    const qtd=Math.floor(tem*casas)/casas;
-    if(qtd<=0) return;
+    const r=await fetch(bUrl()+'/api/v3/exchangeInfo?symbol='+par,{headers:CAB});
+    const d=await r.json();let step=0.001;
+    (d.symbols||[]).forEach(s=>(s.filters||[]).forEach(f=>{if(f.filterType==='LOT_SIZE')step=Number(f.stepSize);}));
+    const casas=Math.round(1/step);const qtd=Math.floor(tem*casas)/casas;
+    if(qtd<=0)return;
     const res=await espChamada('POST','/api/v3/order',{symbol:par,side:'SELL',type:'MARKET',quantity:qtd});
-    if(res&&res.orderId) anota('ESPELHO '+ESP_MODO.toUpperCase()+' ('+par+'): VENDA ok, ordem '+res.orderId);
-    else anota('ESPELHO '+ESP_MODO.toUpperCase()+' ('+par+'): venda falhou: '+JSON.stringify(res));
+    if(res&&res.orderId)anota('ESPELHO ('+par+'): VENDA ok, ordem '+res.orderId);
+    else anota('ESPELHO ('+par+'): venda falhou '+(res?JSON.stringify(res).slice(0,120):'sem resposta'));
   }catch(e){}
 }
-setInterval(async function(){
-  if(!espAtivo()) return;
+setInterval(async()=>{
+  if(!espAtivo())return;
   try{
-    const par=espPar(); const ativo=par.replace('USDT','');
-    const comprado = estado.pos && estado.pos.lado==='compra';
-    const tem = await espSaldo(ativo);
-    if(comprado && tem<=0){
-      const res=await espChamada('POST','/api/v3/order',{symbol:par,side:'BUY',type:'MARKET',quoteOrderQty:ESP_USDT});
-      if(res&&res.orderId) anota('ESPELHO '+ESP_MODO.toUpperCase()+' ('+par+'): COMPRA ok, ordem '+res.orderId);
-      else anota('ESPELHO '+ESP_MODO.toUpperCase()+' ('+par+'): compra falhou: '+JSON.stringify(res));
-    } else if(!comprado && tem>0){ await espVenderTudo(tem,par); }
+    const par=estado.par||'PAXGUSDT',ativo=par.replace('USDT','');
+    const comprado=estado.pos&&estado.pos.lado==='compra';
+    const tem=await espSaldo(ativo);
+    if(comprado&&tem<=0){
+      const res=await espChamada('POST','/api/v3/order',{symbol:par,side:'BUY',type:'MARKET',quoteOrderQty:conf().usdt});
+      if(res&&res.orderId)anota('ESPELHO REAL ('+par+'): COMPRA ok, ordem '+res.orderId);
+      else anota('ESPELHO ('+par+'): compra falhou '+(res?JSON.stringify(res).slice(0,120):'sem resposta'));
+    }else if(!comprado&&tem>0){await espVende(tem,par);}
   }catch(e){}
 },60000);
 
-// ---------------- VALIDACAO DE PAR (3 CAMADAS) ----------------
-let listaPares = null;
-async function carregaListaPares(){
-  try{
-    const r=await fetch('https://api.binance.com/api/v3/exchangeInfo',{headers:CAB});
-    const d=await r.json();
-    if(Array.isArray(d.symbols) && d.symbols.length>10){
-      listaPares=new Set(d.symbols.filter(s=>s.status==='TRADING'&&s.quoteAsset==='USDT').map(s=>s.symbol));
-      anota('Lista de pares carregada: '+listaPares.size+' moedas liberadas.');
-    } else { listaPares=null; }
-  }catch(e){ listaPares=null; }
-}
-async function parValido(p){
-  if(!/^[A-Z0-9]{2,16}USDT$/.test(p)) return false;
-  if(FAVORITOS.indexOf(p)>=0) return true;               // camada 1: populares sempre liberados
-  if(!listaPares){                                        // camada 2: tenta a lista cheia
-    await carregaListaPares();
-    if(!listaPares){                                     // lista falhou? camada 3: pergunta o preco do par
-      try{
-        const r=await fetch('https://api.binance.com/api/v3/ticker/price?symbol='+p,{headers:CAB});
-        const d=await r.json();
-        return !!d.price;
-      }catch(e){ return false; }
-    }
-  }
-  if(listaPares.has(p)) return true;
-  try{                                                    // nao esta na lista? confere direto tambem
-    const r=await fetch('https://api.binance.com/api/v3/ticker/price?symbol='+p,{headers:CAB});
-    const d=await r.json();
-    return !!d.price;
-  }catch(e){ return false; }
+// -------- PAGINA /config --------
+function pagConfig(msg,ok){
+  const c=conf(),salvo=!!ch.key;
+  const st=espAtivo()?'<b style="color:#2ecc71">ESPELHO '+c.modo.toUpperCase()+' ARMADO ✅</b>':(salvo?'<b style="color:#f5c542">chave salva · modo '+c.modo+'</b>':'<b style="color:#ff6b6b">desligado</b>');
+  const banner=msg?'<div style="background:'+(ok?'#0e2a1a':'#2a0f0f')+';border:1px solid '+(ok?'#2ecc71':'#ff6b6b')+';color:'+(ok?'#2ecc71':'#ff6b6b')+';padding:12px;border-radius:10px;font-weight:700;margin:10px 0">'+msg+'</div>':'';
+  const pinLabel=salvo?'PIN atual:':'Escolhe um PIN (4 a 8 numeros) —_tranca esta pagina:';
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MatrixGold — Conta Binance</title>
+<style>body{background:#090e13;color:#e8f0f7;font-family:system-ui,sans-serif;max-width:520px;margin:0 auto;padding:16px}h1{font-size:18px;color:#f5c542}
+label{display:block;font-size:12px;color:#7f95a8;margin:12px 0 4px}input,select{width:100%;padding:11px;border-radius:10px;border:1px solid #1f2c3d;background:#0f1620;color:#e8f0f7;font-size:14px;box-sizing:border-box}
+button{width:100%;padding:13px;margin-top:16px;border:0;border-radius:10px;background:#f5c542;color:#1a1400;font-weight:700;font-size:14px}
+.st{font-size:13px;background:#0f1620;border:1px solid #1f2c3d;border-radius:10px;padding:10px;margin:8px 0}.nota{font-size:11px;color:#7f95a8;margin-top:14px;line-height:1.6}</style></head><body>
+<h1>🔑 MatrixGold — Conta Binance</h1>
+<div class="st">Agora: ${st} · ordem: ${c.usdt} USDT · par: ${estado.par}</div>${banner}
+<form method="POST" action="/config">
+<label>Modo</label><select name="modo">
+<option value="real"${c.modo==='real'?' selected':''}>🔴 REAL — ordens de verdade</option>
+<option value="demo"${c.modo==='demo'?' selected':''}>🟡 DEMO — testnet</option>
+<option value="desligado"${c.modo==='desligado'?' selected':''}>⚫ DESLIGADO — só papel</option></select>
+<label>API Key</label><input name="key" autocomplete="off" placeholder="${salvo?'*** salva — vazio pra manter':'cola tua API Key'}">
+<label>API Secret</label><input name="secret" type="password" autocomplete="off" placeholder="${salvo?'*** salvo — vazio pra manter':'cola teu Secret'}">
+<label>Valor por ordem (USDT — comeca com 20!)</label><input name="ordem" inputmode="numeric" value="${c.usdt}">
+<label>${pinLabel}</label><input name="pin" type="password" inputmode="numeric" autocomplete="off">
+<button>🔒 SALVAR E TESTAR CONEXÃO</button></form>
+<div class="nota">Regras da chave: Leitura ✅ + Spot Trading ✅ + Saque ❌ + IP Unrestricted.<br>Chaves ficam SÓ no servidor — nunca aparecem no painel. Anota teu PIN!</div>
+</body></html>`;
 }
 
-// ---------------- SERVIDOR WEB ----------------
-function corpo(req){ return new Promise(function(res){ let d=''; req.on('data',function(p){d+=p;}); req.on('end',function(){ try{res(JSON.parse(d||'{}'));}catch(e){res({});} }); }); }
-function responde(res,cod,dados){ res.writeHead(cod,{'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS'}); res.end(JSON.stringify(dados)); }
-function arq(res,nome,tipo){ fs.readFile(path.join(__dirname,nome),function(err,c){ if(err){res.writeHead(404);res.end('Nao encontrado');return;} res.writeHead(200,{'Content-Type':tipo}); res.end(c); }); }
-const TIPOS={'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml'};
-
-const servidor=http.createServer(async function(req,res){
-  const u=new URL(req.url,'http://x'); const rota=u.pathname;
-  if(req.method==='OPTIONS'){ responde(res,200,{ok:true}); return; }
-  if(rota==='/api/estado'){ responde(res,200,estado); return; }
-  if(rota==='/api/pulse'){ responde(res,200,{ok:true}); return; }
-  if(rota==='/api/ligar'){ estado.ligado=true; anota('Robo LIGADO.'); salva(); responde(res,200,estado); return; }
-  if(rota==='/api/desligar'){ estado.ligado=false; anota('Robo PAUSADO.'); salva(); responde(res,200,estado); return; }
-
+// -------- SERVIDOR --------
+http.createServer(async(req,res)=>{
+  const u=new URL(req.url,'http://x');
+  const rota=u.pathname;
+  if(rota==='/api/estado'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(estado));return;}
+  if(rota==='/api/pulse'){res.writeHead(200,{'Content-Type':'text/plain'});res.end('ok');return;}
+  if(rota==='/api/ligar'){if(!estado.ligado){estado.ligado=true;anota('Robo LIGADO.');salva();}res.writeHead(200,{'Content-Type':'text/html'});res.end('<meta charset="UTF-8"><body style="background:#090e13;color:#2ecc71;font-family:sans-serif;text-align:center;padding-top:60px"><h1>✅ Robô LIGADO</h1><a style="color:#f5c542" href="/">← voltar ao painel</a></body>');return;}
+  if(rota==='/api/desligar'){estado.ligado=false;anota('Robo DESLIGADO.');salva();res.writeHead(200,{'Content-Type':'text/html'});res.end('<meta charset="UTF-8"><body style="background:#090e13;color:#ff6b6b;font-family:sans-serif;text-align:center;padding-top:60px"><h1>⛔ Robô DESLIGADO</h1><a style="color:#f5c542" href="/">← voltar ao painel</a></body>');return;}
   if(rota==='/api/par'){
-    const b=await corpo(req);
-    const novo=String(b.valor||u.searchParams.get('valor')||'').toUpperCase().trim();
-    if(novo && novo!==estado.par){
-      const ok=await parValido(novo);
-      if(ok){
-        if(estado.pos){ anota('Troca negada: feche a posicao antes de mudar de par.'); }
-        else{
-          const antigo=estado.par;
-          estado.par=novo; velas=[]; rsiAnterior=50;
-          if(espAtivo() && antigo && antigo!==novo){ const t=await espSaldo(antigo.replace('USDT','')); if(t>0) await espVenderTudo(t,antigo); }
-          anota('PAR TROCADO: '+novo);
-          await buscaPreco();
-        }
-      } else {
-        anota('PAR INVALIDO ou Binance nao confirmou: '+novo+' — tenta de novo em 1 min');
-      }
-    }
-    salva(); responde(res,200,estado); return;
+    const s=(u.searchParams.get('symbol')||'').toUpperCase();
+    if(estado.pos){res.writeHead(200,{'Content-Type':'text/plain'});res.end('PAR TRAVADO: fecha a posicao aberta primeiro!');return;}
+    if(!/^[A-Z0-9]{2,16}USDT$/.test(s)){res.end('simbolo invalido');return;}
+    try{const r=await fetch('https://api.binance.com/api/v3/ticker/price?symbol='+s,{headers:CAB});const d=await r.json();
+      if(d.price){estado.par=s;anota('PAR TROCADO: '+s);salva();res.writeHead(200,{'Content-Type':'text/plain'});res.end('par trocado para '+s);}else res.end('par nao existe na Binance');
+    }catch(e){res.end('erro ao conferir par');}
+    return;
   }
-
-  if(rota==='/api/painel' || rota==='/api/acao'){
-    const b=await corpo(req);
-    const acao=String(b.acao||u.searchParams.get('acao')||'');
-    if(acao==='fechar'){ if(estado.pos) fechaPos(estado.preco,'manual'); }
-    else if(acao==='resetar'){ estado.saldo=10000; estado.pos=null; estado.historico=[]; estado.stats={wins:0,losses:0,tempos:0}; anota('Conta ZERADA.'); }
-    salva(); responde(res,200,estado); return;
+  if(rota==='/config'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/html'});res.end(pagConfig());return;}
+  if(rota==='/config'&&req.method==='POST'){
+    let b='';req.on('data',d=>b+=d);
+    req.on('end',async()=>{
+      const f=new URLSearchParams(b);
+      const modo=f.get('modo')||'desligado',key=f.get('key')||'',sec=f.get('secret')||'';
+      const pin=(f.get('pin')||'').trim(),ordem=Number(f.get('ordem')||20);
+      const jaTem=!!ch.key;
+      if(jaTem&&ch.pin&&pin!==ch.pin){res.writeHead(200,{'Content-Type':'text/html'});res.end(pagConfig('❌ PIN errado!',false));return;}
+      if(!jaTem&&(!/^\d{4,8}$/.test(pin))){res.writeHead(200,{'Content-Type':'text/html'});res.end(pagConfig('❌ Escolhe um PIN de 4 a 8 numeros!',false));return;}
+      if(!jaTem)ch.pin=pin;
+      ch.modo=modo;
+      if(key)ch.key=key;
+      if(sec)ch.secret=sec;
+      ch.ordem=ordem>0?ordem:20;
+      salvaCh();
+      anota('CONFIG: modo '+ch.modo+' salvo | ordem '+ch.ordem+' USDT');
+      if(espAtivo()){anota('ESPELHO BINANCE ativo: '+conf().modo+' | par segue o painel');}
+      const t=await espTeste();
+      res.writeHead(200,{'Content-Type':'text/html'});res.end(pagConfig(t.msg,t.ok));
+    });
+    return;
   }
+  if(rota==='/'||rota==='/index.html'){
+    try{res.writeHead(200,{'Content-Type':'text/html'});res.end(fs.readFileSync(path.join(__dirname,'index.html')));}
+    catch(e){res.writeHead(200,{'Content-Type':'text/plain'});res.end('MatrixGold v3 online. Faltando index.html');}
+    return;
+  }
+  res.writeHead(404);res.end('nao achado');
+}).listen(PORT,()=>console.log('MATRIXGOLD v3 online | porta '+PORT));
 
-  if(rota==='/'||rota==='/index.html'){ arq(res,'index.html','text/html; charset=utf-8'); return; }
-  const e=path.extname(rota);
-  if(e&&TIPOS[e]){ arq(res,rota.replace(/^\//,''),TIPOS[e]); return; }
-  responde(res,404,{erro:'rota desconhecida'});
-});
+setInterval(async()=>{await pegaPreco();await pensa();},30000);
 
-carrega();
-buscaPreco();
-setInterval(buscaPreco,60000);
-setInterval(pensa,30000);
-carregaListaPares();
-if(espAtivo()) anota('ESPELHO BINANCE ativo: modo '+ESP_MODO+' | par segue o painel');
-servidor.listen(PORT,function(){ console.log('MATRIXGOLD v2 online | porta '+PORT+' | par: '+estado.par); });
+carregaCh();carrega();
+anota('Robo '+(estado.ligado?'LIGADO.':'desligado.')+' | par '+estado.par);
+if(espAtivo())anota('ESPELHO BINANCE ativo: '+conf().modo+' | par segue o painel');
+pegaPreco();
