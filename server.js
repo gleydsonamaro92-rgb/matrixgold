@@ -1,4 +1,4 @@
-// MATRIXGOLD — MULTI-PARES (server.js)
+// MATRIXGOLD — MULTI-PARES v2 (server.js) — validacao a prova de bala
 const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -85,7 +85,7 @@ function pensa(){
   rsiAnterior=estado.rsi;
 }
 
-// ---------------- ESPELHO BINANCE (segue o par escolhido) ----------------
+// ---------------- ESPELHO BINANCE ----------------
 const ESP_MODO=process.env.BINANCE_MODO||'desligado';
 const ESP_KEY=process.env.BINANCE_KEY||'';
 const ESP_SECRET=process.env.BINANCE_SECRET||'';
@@ -137,20 +137,40 @@ setInterval(async function(){
   }catch(e){}
 },60000);
 
-// ---------------- VALIDACAO E TROCA DE PAR ----------------
-let validos=null;
+// ---------------- VALIDACAO DE PAR (3 CAMADAS) ----------------
+let listaPares = null;
+async function carregaListaPares(){
+  try{
+    const r=await fetch('https://api.binance.com/api/v3/exchangeInfo',{headers:CAB});
+    const d=await r.json();
+    if(Array.isArray(d.symbols) && d.symbols.length>10){
+      listaPares=new Set(d.symbols.filter(s=>s.status==='TRADING'&&s.quoteAsset==='USDT').map(s=>s.symbol));
+      anota('Lista de pares carregada: '+listaPares.size+' moedas liberadas.');
+    } else { listaPares=null; }
+  }catch(e){ listaPares=null; }
+}
 async function parValido(p){
-  if(!/^[A-Z0-9]{3,18}USDT$/.test(p)) return false;
-  if(!validos){
-    try{
-      const r=await fetch('https://api.binance.com/api/v3/exchangeInfo',{headers:CAB});
-      const d=await r.json();
-      validos=new Set((d.symbols||[]).filter(s=>s.status==='TRADING'&&s.quoteAsset==='USDT').map(s=>s.symbol));
-    }catch(e){}
+  if(!/^[A-Z0-9]{2,16}USDT$/.test(p)) return false;
+  if(FAVORITOS.indexOf(p)>=0) return true;               // camada 1: populares sempre liberados
+  if(!listaPares){                                        // camada 2: tenta a lista cheia
+    await carregaListaPares();
+    if(!listaPares){                                     // lista falhou? camada 3: pergunta o preco do par
+      try{
+        const r=await fetch('https://api.binance.com/api/v3/ticker/price?symbol='+p,{headers:CAB});
+        const d=await r.json();
+        return !!d.price;
+      }catch(e){ return false; }
+    }
   }
-  return validos?validos.has(p):true;
+  if(listaPares.has(p)) return true;
+  try{                                                    // nao esta na lista? confere direto tambem
+    const r=await fetch('https://api.binance.com/api/v3/ticker/price?symbol='+p,{headers:CAB});
+    const d=await r.json();
+    return !!d.price;
+  }catch(e){ return false; }
 }
 
+// ---------------- SERVIDOR WEB ----------------
 function corpo(req){ return new Promise(function(res){ let d=''; req.on('data',function(p){d+=p;}); req.on('end',function(){ try{res(JSON.parse(d||'{}'));}catch(e){res({});} }); }); }
 function responde(res,cod,dados){ res.writeHead(cod,{'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS'}); res.end(JSON.stringify(dados)); }
 function arq(res,nome,tipo){ fs.readFile(path.join(__dirname,nome),function(err,c){ if(err){res.writeHead(404);res.end('Nao encontrado');return;} res.writeHead(200,{'Content-Type':tipo}); res.end(c); }); }
@@ -166,17 +186,22 @@ const servidor=http.createServer(async function(req,res){
 
   if(rota==='/api/par'){
     const b=await corpo(req);
-    const novo=String(b.valor||u.searchParams.get('valor')||'').toUpperCase();
-    if(novo && novo!==estado.par && await parValido(novo)){
-      if(estado.pos){ anota('Troca negada: feche a posicao antes de mudar de par.'); }
-      else{
-        const antigo=estado.par;
-        estado.par=novo; velas=[]; rsiAnterior=50;
-        if(espAtivo() && antigo && antigo!==novo){ const t=await espSaldo(antigo.replace('USDT','')); if(t>0) await espVenderTudo(t,antigo); }
-        anota('PAR TROCADO: '+novo);
-        await buscaPreco();
+    const novo=String(b.valor||u.searchParams.get('valor')||'').toUpperCase().trim();
+    if(novo && novo!==estado.par){
+      const ok=await parValido(novo);
+      if(ok){
+        if(estado.pos){ anota('Troca negada: feche a posicao antes de mudar de par.'); }
+        else{
+          const antigo=estado.par;
+          estado.par=novo; velas=[]; rsiAnterior=50;
+          if(espAtivo() && antigo && antigo!==novo){ const t=await espSaldo(antigo.replace('USDT','')); if(t>0) await espVenderTudo(t,antigo); }
+          anota('PAR TROCADO: '+novo);
+          await buscaPreco();
+        }
+      } else {
+        anota('PAR INVALIDO ou Binance nao confirmou: '+novo+' — tenta de novo em 1 min');
       }
-    } else if(novo && !await parValido(novo)) anota('Par invalido: '+novo);
+    }
     salva(); responde(res,200,estado); return;
   }
 
@@ -198,5 +223,6 @@ carrega();
 buscaPreco();
 setInterval(buscaPreco,60000);
 setInterval(pensa,30000);
+carregaListaPares();
 if(espAtivo()) anota('ESPELHO BINANCE ativo: modo '+ESP_MODO+' | par segue o painel');
-servidor.listen(PORT,function(){ console.log('MATRIXGOLD online | porta '+PORT+' | par: '+estado.par+' | espelho: '+ESP_MODO); });
+servidor.listen(PORT,function(){ console.log('MATRIXGOLD v2 online | porta '+PORT+' | par: '+estado.par); });
