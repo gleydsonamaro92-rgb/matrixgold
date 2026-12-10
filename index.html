@@ -3,125 +3,181 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MATRIXGOLD</title>
+<title>MatrixGold — Painel do Robô</title>
 <style>
-*{box-sizing:border-box;margin:0;padding:0;font-family:'Courier New',monospace}
-body{background:#000;color:#0f0;min-height:100vh}
-canvas{position:fixed;top:0;left:0;width:100%;height:100%;opacity:.13;z-index:0}
-.tudo{position:relative;z-index:1;max-width:560px;margin:0 auto;padding:12px 12px 60px}
-h1{text-align:center;font-size:20px;letter-spacing:4px;text-shadow:0 0 10px rgba(0,255,0,.6);margin:6px 0 0}
-.sub{text-align:center;font-size:10px;color:#0a0;letter-spacing:2px;margin-bottom:12px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
-.card{border:1px solid rgba(0,255,0,.25);background:rgba(0,25,0,.72);border-radius:8px;padding:10px}
-.tt{font-size:10px;color:#0a0;letter-spacing:2px}
-.vv{font-size:20px;font-weight:700;text-shadow:0 0 8px rgba(0,255,0,.45)}
-.vm{color:#ff4444;text-shadow:0 0 8px rgba(255,0,0,.4)}
-.vc{color:#41d6ff;text-shadow:0 0 8px rgba(0,190,255,.4)}
-.btn{display:block;width:100%;margin-top:8px;padding:13px;border:1px solid #0f0;border-radius:8px;background:rgba(0,60,0,.35);color:#0f0;font-weight:700;font-size:15px}
-.btn.on{background:#0f0;color:#000}
-.btn.v{border-color:#ff4444;color:#ff7777;background:rgba(60,0,0,.35)}
-.chips{display:flex;gap:6px;margin-top:8px}
-.chip{flex:1;border:1px solid rgba(0,255,0,.3);background:transparent;color:#0a0;border-radius:20px;padding:9px 0;font-size:11px;font-weight:700}
-.chip.on{background:#0f0;color:#000}
-.term{border:1px solid rgba(0,255,0,.3);background:rgba(0,15,0,.85);border-radius:8px;padding:10px;font-size:11px;line-height:1.5;max-height:220px;overflow-y:auto;white-space:pre-wrap;margin-top:10px}
-.pos{border:1px solid #0f0;background:rgba(0,40,0,.8);border-radius:8px;padding:10px;font-size:13px;margin-top:10px;display:none}
-.mini{font-size:10px;color:#0a0;margin-top:8px;text-align:center}
-.res{white-space:pre-wrap;border:1px solid rgba(0,255,0,.3);background:rgba(0,15,0,.8);border-radius:8px;padding:10px;font-size:12px;margin-top:8px;display:none}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#090e13;color:#e8f0f7;font-family:system-ui,Segoe UI,Roboto,sans-serif;max-width:800px;margin:0 auto;padding:10px}
+h1{font-size:19px;display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.tag{font-size:11px;padding:3px 10px;border-radius:20px;font-weight:700}
+.on{background:#0e2a1a;color:#2ecc71;animation:p 1.6s infinite}
+.off{background:#2a0f0f;color:#ff6b6b}
+@keyframes p{50%{opacity:.5}}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.c{background:#0f1620;border:1px solid #1f2c3d;border-radius:12px;padding:9px}
+.c .t{font-size:10px;color:#7f95a8;letter-spacing:.4px}
+.c .v{font-size:17px;font-weight:700}
+.c .s{font-size:11px;color:#7f95a8}
+.vd{color:#2ecc71}.vm{color:#ff6b6b}.or{color:#f5c542}
+#grafWrap{background:#0f1620;border:1px solid #1f2c3d;border-radius:12px;padding:6px;margin-bottom:10px}
+canvas{width:100%;display:block}
+.bt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+button{border:0;border-radius:10px;padding:12px;font-size:13px;font-weight:700;background:#1b2836;color:#e8f0f7}
+button:disabled{opacity:.35}
+button:active{transform:scale(.97)}
+#bLiga.on{background:#0e2a1a;color:#2ecc71}
+h2{font-size:13px;color:#f5c542;margin:12px 0 6px}
+.tr{font-size:12px;padding:7px 9px;border-radius:8px;background:#0f1620;border-left:3px solid #33455a;margin:4px 0;line-height:1.6}
+.tr.w{border-left-color:#2ecc71}.tr.l{border-left-color:#ff6b6b}
+.log{font-size:11px;color:#8fa5b8;background:#0c1219;border:1px solid #1f2c3d;border-radius:10px;padding:8px;max-height:160px;overflow:auto}
+.log div{padding:2px 0;border-bottom:1px dashed #19242f}
+details{background:#0f1620;border:1px solid #1f2c3d;border-radius:12px;padding:10px;margin:10px 0;font-size:13px;line-height:1.5;color:#c6d4e0}
+summary{color:#f5c542;font-weight:700;cursor:pointer}
+details p{margin:8px 0}
+.fim{text-align:center;font-size:11px;color:#66809a;margin:10px 0 16px;line-height:1.6}
+a{color:#f5c542}
 </style>
 </head>
 <body>
-<canvas id="chuva"></canvas>
-<div class="tudo">
-<h1>MATRIXGOLD</h1>
-<div class="sub">PAPER TRADING XAU/USD // SIMULADOR // DINHEIRO FICTICIO</div>
-<div class="grid">
-<div class="card"><div class="tt">PRECO OURO</div><div class="vv" id="preco">--</div></div>
-<div class="card"><div class="tt">RSI 14</div><div class="vv" id="rsi">--</div></div>
-<div class="card"><div class="tt">SALDO</div><div class="vv" id="saldo">--</div></div>
-<div class="card"><div class="tt">P/L TOTAL</div><div class="vv" id="pl">--</div></div>
-<div class="card"><div class="tt">MERCADO</div><div class="vv" id="merc">--</div></div>
-<div class="card"><div class="tt">ROBO</div><div class="vv" id="bot">--</div></div>
+<h1>🟡 MATRIXGOLD <span id="tag" class="tag off">…</span></h1>
+<div class="g">
+ <div class="c"><div class="t">💰 OURO PAXG/USD</div><div class="v or" id="preco">—</div><div class="s" id="src">carregando…</div></div>
+ <div class="c"><div class="t">🧠 RSI 14</div><div class="v" id="rsi">—</div><div class="s" id="rsiT">—</div></div>
+ <div class="c"><div class="t">🏦 SALDO TREINO</div><div class="v" id="saldo">—</div><div class="s">início $10.000</div></div>
+ <div class="c"><div class="t">📈 P/L TOTAL</div><div class="v" id="pl">—</div><div class="s" id="nTrd">0 operações</div></div>
+ <div class="c"><div class="t">🎯 TAXA DE ACERTO</div><div class="v" id="wr">—</div><div class="s" id="wl">✅ 0 vitórias · ❌ 0 derrotas</div></div>
+ <div class="c"><div class="t">📍 POSIÇÃO ATUAL</div><div class="v" id="pos">—</div><div class="s" id="posD">à caça do gatilho</div></div>
 </div>
-<div class="pos" id="posBox"></div>
-<button class="btn" id="bBot" onclick="ligaDesliga()">▶ PAUSADO - TOCAR PRA LIGAR</button>
-<div class="chips">
-<button class="chip" id="cRev" onclick="setModo('reversao')">🔁 REVERSAO</button>
-<button class="chip" id="cTen" onclick="setModo('tendencia')">🚀 TENDENCIA</button>
+<div id="grafWrap"><canvas id="g" width="760" height="330"></canvas></div>
+<div class="bt">
+ <button id="bLiga">▶ LIGAR</button>
+ <button id="bFecha" disabled>✖ FECHAR POSIÇÃO</button>
+ <button id="bReset">♻ RESET</button>
 </div>
-<div class="chips">
-<button class="chip" id="c11" onclick="setRisco('1to1')">1:1 ($8/$8)</button>
-<button class="chip" id="c12" onclick="setRisco('1to2')">1:2 ($6/$12)</button>
-</div>
-<button class="btn v" onclick="fecharManual()">✖ FECHAR POSICAO MANUAL</button>
-<div class="chips">
-<button class="chip" onclick="pedirIA()">🧠 OPINIAO IA</button>
-<button class="chip" onclick="relatorio()">📋 RELATORIO</button>
-<button class="chip" onclick="resetar()">♻ RESET</button>
-</div>
-<div class="res" id="resIA"></div>
-<div class="term" id="log">aguardando sinal...</div>
-<div class="term" id="hist" style="display:none"></div>
-<div class="mini">SIMULACAO EDUCATIVA - nenhum dinheiro real esta em jogo</div>
-</div>
+<h2>📜 OPERAÇÕES (histórico da IA)</h2>
+<div id="hist" style="font-size:12px;color:#66809a">nenhuma ainda — aguardando o RSI cruzar 30 ou 70…</div>
+<h2>🔊 LOG AO VIVO</h2>
+<div class="log" id="log"><div>…</div></div>
+<details><summary>❓ COMO O ROBÔ PENSA (toca aqui pra entender tudo)</summary>
+ <p>🧠 <b>RSI 14</b> mede de 0 a 100 a força do movimento. Acima de <b class="vm">70</b> = mercado subiu demais (sobrecompra). Abaixo de <b class="vd">30</b> = caiu demais (sobrevenda). No gráfico, essas duas zonas ficam pintadas na faixa de baixo.</p>
+ <p>🔄 Modo <b>REVERSÃO</b>: quando o RSI cruza o <b>70 descendo</b>, a IA abre <b>VENDA</b> 📉 (aposta na queda). Cruza o <b>30 subindo</b>, abre <b>COMPRA</b> 📈 (aposta na valorização). O triângulo branco ⬆⬇ marca exatamente a vela em que a IA entrou.</p>
+ <p>🎯 Cada posição ganha 3 linhas tracejadas: <b class="or">entrada</b> (dourada), <b class="vd">ALVO +0,6%</b> (verde = lucro) e <b class="vm">STOP −0,6%</b> (vermelho = perda). O preço tocar numa delas encerra a operação. Risco 1:1: ganha $8 pra cada $8 arriscado (aposta de $1.000 da banca fictícia).</p>
+ <p>🪙 <b>Tudo é treino:</b> o saldo de $10.000 é de mentira — zero risco real. As velas são PAXG/USDT de 5 minutos, direto da Binance. O painel atualiza sozinho a cada 15 segundos.</p>
+</details>
+<div class="fim">relatório bruto: <a href="/api/estado">/api/estado</a> · ligar/desligar direto: <a href="/api/ligar">/api/ligar</a> · <a href="/api/desligar">/api/desligar</a></div>
+
 <script>
-var NL=String.fromCharCode(10);
-function $(i){return document.getElementById(i);}
-function api(u,d){var o=null;if(d){o={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)};}return fetch(u,o).then(function(r){return r.json();});}
-var E=null;
-function tick(){api('/api/estado').then(function(x){E=x;pinta();}).catch(function(){$('merc').textContent='OFFLINE';});}
-function pinta(){
-if(!E){return;}
-$('preco').textContent=E.preco>0?('$'+E.preco.toFixed(2)):'--';
-var el=$('rsi');
-if(E.rsi===null){el.textContent='--';el.className='vv';}
-else{el.textContent=E.rsi+(E.rsi>=80?' 🚨':E.rsi<=20?' 🧊':'');el.className='vv '+(E.rsi>=80?'vm':E.rsi<=20?'vc':'');}
-$('saldo').textContent='$'+E.saldo.toFixed(2);
-var g=E.saldo-10000;var pl=$('pl');
-pl.textContent=(g>=0?'+':'')+(Math.round(g*100)/100).toFixed(2);pl.className='vv '+(g>=0?'':'vm');
-$('merc').textContent=E.mercadoAberto?'ABERTO':'FECHADO';$('merc').className='vv '+(E.mercadoAberto?'':'vm');
-$('bot').textContent=E.ligado?'ONLINE':'PAUSADO';$('bot').className='vv '+(E.ligado?'':'vm');
-$('bBot').textContent=E.ligado?'■ LIGADO - TOCAR PRA PAUSAR':'▶ PAUSADO - TOCAR PRA LIGAR';
-$('bBot').className='btn'+(E.ligado?' on':'');
-$('cRev').className='chip'+(E.modo==='reversao'?' on':'');
-$('cTen').className='chip'+(E.modo==='tendencia'?' on':'');
-$('c11').className='chip'+(E.risco==='1to1'?' on':'');
-$('c12').className='chip'+(E.risco==='1to2'?' on':'');
-var pb=$('posBox');
-if(E.pos){pb.style.display='block';var q=E.pos;var vivo=q.lado==='compra'?(E.preco-q.entrada):(q.entrada-E.preco);
-pb.innerHTML='<div class="tt">POSICAO ABERTA - '+q.lado.toUpperCase()+'</div>ENTRADA $'+q.entrada.toFixed(2)+' | AGORA $'+E.preco.toFixed(2)+'<br>SL $'+q.sl.toFixed(2)+' | TP $'+q.tp.toFixed(2)+'<br>P/L VIVO: '+(vivo>=0?'+':'')+vivo.toFixed(2)+' USD';}
-else{pb.style.display='none';}
-$('log').textContent=(E.log||[]).join(NL)||'aguardando sinal...';
-var h=$('hist');
-if(E.historico&&E.historico.length){h.style.display='block';
-h.textContent='== HISTORICO =='+NL+E.historico.map(function(x){return x.lado.toUpperCase()+' | RSI '+x.rsi+' | '+x.resultado+' | '+(x.pl>=0?'+':'')+x.pl.toFixed(2)+'$ | '+x.durMin+'min';}).join(NL);}
-else{h.style.display='none';}
+const $=i=>document.getElementById(i);
+const NN=48;
+let est={stats:{wins:0,losses:0},historico:[],log:[]},velas=[];
+function usd(n){return '$'+Number(n).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}
+async function pega(u){const r=await fetch(u);return r.json();}
+function atras(ms){const m=Math.round((Date.now()-ms)/60000);return m<1?'agora':(m<60?m+' min':Math.round(m/60)+' h')}
+
+async function atualiza(){
+ try{est=await pega('/api/estado')||est;}catch(e){}
+ try{
+  const d=await pega('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit='+NN);
+  velas=d.map(v=>({t:v[0],a:+v[1],x:+v[2],n:+v[3],z:+v[4]}));
+ }catch(e){}
+ painel();grafico();
 }
-function ligaDesliga(){api('/api/bot',{ligado:!(E&&E.ligado)}).then(function(x){E=x;pinta();});}
-function setModo(m){api('/api/config',{modo:m}).then(function(x){E=x;pinta();});}
-function setRisco(r){api('/api/config',{risco:r}).then(function(x){E=x;pinta();});}
-function fecharManual(){if(!E||!E.pos){alert('Nenhuma posicao aberta!');return;}api('/api/fechar',{}).then(function(x){E=x;pinta();});}
-function resetar(){if(confirm('Zerar conta pra 10.000 ficticios?')){api('/api/reset',{}).then(function(x){E=x;pinta();});}}
-function pedirIA(){
-var r0=$('resIA');r0.style.display='block';r0.textContent='consultando a IA...';
-api('/api/ia',{}).then(function(r){r0.textContent=r.ok?r.text:'❌ '+r.text;}).catch(function(e){r0.textContent='❌ Erro';});
+
+function painel(){
+ const s=est.stats||{wins:0,losses:0};
+ $('preco').textContent=est.preco?usd(est.preco):'—';
+ $('src').textContent=(est.fonte||'')+' · há '+atras(est.atualizado);
+ $('rsi').textContent=(est.rsi!=null)?est.rsi:'—';
+ $('rsi').className='v '+(est.rsi>=70?'vm':est.rsi<=30?'vd':'');
+ $('rsiT').textContent=est.rsi>=70?'SOBRECOMPRADO 📉':est.rsi<=30?'SOBREVENDIDO 📈':'zona neutra';
+ $('saldo').textContent=usd(est.saldo||10000);
+ const n=s.wins+s.losses, pl=(est.saldo||10000)-10000;
+ $('pl').textContent=(pl>=0?'+':'')+usd(pl);
+ $('pl').className='v '+(pl>0?'vd':pl<0?'vm':'');
+ $('nTrd').textContent=n+' operação(ões) fechada(s)';
+ $('wr').textContent=n?Math.round(s.wins/n*100)+'%':'—';
+ $('wr').className='v '+(n&&s.wins>=s.losses?'vd':n?'vm':'');
+ $('wl').textContent='✅ '+s.wins+' vitórias · ❌ '+s.losses+' derrotas';
+ const p=est.pos;
+ if(p){
+  const un=p.aposta/p.entrada;
+  const atual=p.lado==='compra'?(est.preco-p.entrada)*un:(p.entrada-est.preco)*un;
+  $('pos').textContent=(p.lado==='compra'?'📈':'📉')+' '+p.lado.toUpperCase();
+  $('pos').className='v '+(p.lado==='compra'?'vd':'vm');
+  $('posD').innerHTML='entrou a '+usd(p.entrada)+' · P/L agora: <b class="'+(atual>=0?'vd':'vm')+'">'+(atual>=0?'+':'')+usd(atual)+'</b> · há '+atras(p.abertura);
+  $('bFecha').disabled=false;
+ }else{
+  $('pos').textContent='—';$('pos').className='v';
+  $('posD').textContent='à caça do gatilho';$('bFecha').disabled=true;
+ }
+ const tag=$('tag');
+ if(est.ligado){tag.textContent='ROBÔ LIGADO';tag.className='tag on';$('bLiga').textContent='⏸ PAUSAR';$('bLiga').classList.add('on');}
+ else{tag.textContent='ROBÔ PAUSADO';tag.className='tag off';$('bLiga').textContent='▶ LIGAR';$('bLiga').classList.remove('on');}
+ const h=(est.historico||[]).slice(-20).reverse();
+ $('hist').innerHTML=h.length?h.map(o=>'<div class="tr '+(o.resultado>=0?'w':'l')+'">'+(o.lado==='compra'?'📈':'📉')+' <b>'+o.lado.toUpperCase()+'</b> · entrada '+usd(o.entrada)+' → saída '+usd(o.saida)+' ('+o.motivo+') · resultado <b class="'+(o.resultado>=0?'vd':'vm')+'">'+(o.resultado>=0?'+':'')+usd(o.resultado)+'</b> · durou '+o.durouMin+' min</div>').join(''):'nenhuma ainda — aguardando o RSI cruzar 30 ou 70…';
+ const l=(est.log||[]).slice(-25).reverse();
+ $('log').innerHTML=l.length?l.map(x=>'<div>'+x+'</div>').join(''):'<div>…</div>';
 }
-function relatorio(){
-if(!E){alert('Ainda sem dados!');return;}
-var t='RELATORIO MATRIXGOLD'+NL+NL;
-t+='Saldo: $'+E.saldo.toFixed(2)+' (inicio $10.000)'+NL;
-t+='P/L: '+(E.saldo-10000>=0?'+':'')+(E.saldo-10000).toFixed(2)+' USD'+NL;
-t+='Wins: '+E.stats.wins+' | Losses: '+E.stats.losses+' | Tempos: '+E.stats.tempos+NL;
-t+='Total: '+E.historico.length+' operacoes'+NL+NL;
-E.historico.slice().reverse().forEach(function(x){t+=x.lado.toUpperCase()+' | RSI '+x.rsi+' | '+x.resultado+' | '+(x.pl>=0?'+':'')+x.pl.toFixed(2)+'$ | '+x.durMin+'min'+NL;});
-if(navigator.clipboard){navigator.clipboard.writeText(t);alert('Relatorio copiado!');}
-else{alert(t);}
+
+function grafico(){
+ const c=$('g'),X=c.getContext('2d');
+ const W=c.width,H=c.height;
+ X.clearRect(0,0,W,H);
+ if(!velas.length){X.fillStyle='#66809a';X.font='13px system-ui';X.fillText('carregando velas…',10,20);return;}
+ const HR=78,HC=H-HR-14;
+ const p=est.pos;
+ let lo=Math.min(...velas.map(v=>v.n)),hi=Math.max(...velas.map(v=>v.x));
+ if(p){lo=Math.min(lo,p.alvo,p.stop);hi=Math.max(hi,p.alvo,p.stop);}
+ const pad=(hi-lo)*0.06||1;lo-=pad;hi+=pad;
+ const cw=W/velas.length;
+ const y=v=>8+(hi-v)/(hi-lo)*(HC-8);
+ for(let i=0;i<velas.length;i++){
+  const v=velas[i],x=i*cw+cw/2,up=v.z>=v.a;
+  X.strokeStyle=up?'#2ecc71':'#ff6b6b';X.fillStyle=X.strokeStyle;
+  X.beginPath();X.moveTo(x,y(v.x));X.lineTo(x,y(v.n));X.stroke();
+  const b=Math.max(2,cw*0.55);
+  X.fillRect(x-b/2,y(Math.max(v.a,v.z)),b,Math.abs(y(v.a)-y(v.z))||1);
+ }
+ X.fillStyle='#0d141c';X.fillRect(0,HC,W,HR);
+ const closes=velas.map(v=>v.z),P=14,serie=[];
+ for(let i=P;i<closes.length;i++){let g=0,l=0;for(let k=i-P+1;k<=i;k++){const d=closes[k]-closes[k-1];if(d>=0)g+=d;else l-=d;}serie.push({i,rsi:l===0?100:100-100/(1+g/l)});}
+ const ry=v=>HC+6+(100-v)/100*(HR-12);
+ X.fillStyle='rgba(255,107,107,.12)';X.fillRect(0,ry(100),W,ry(70)-ry(100));
+ X.fillStyle='rgba(46,204,113,.12)';X.fillRect(0,ry(30),W,ry(0)-ry(30));
+ X.strokeStyle='#3a4a5c';X.setLineDash([4,4]);
+ [70,30].forEach(r=>{X.beginPath();X.moveTo(0,ry(r));X.lineTo(W,ry(r));X.stroke();X.beginPath();X.moveTo(0,y(0)+0);});
+ X.setLineDash([]);X.strokeStyle='#3a4a5c';
+ [70,30].forEach(r=>{});X.font='10px system-ui';X.fillStyle='#5c7185';
+ X.fillText('RSI 14 · faixa pintada acima de 70 = sobrecompra / abaixo de 30 = sobrevenda',6,HC+12);
+ X.strokeStyle='#f5c542';X.lineWidth=1.4;X.beginPath();
+ serie.forEach((s,j)=>{const x=s.i*cw+cw/2,yy=ry(s.rsi);j?X.lineTo(x,yy):X.moveTo(x,yy);});
+ X.stroke();X.lineWidth=1;
+ const lastS=serie[serie.length-1];
+ if(lastS){X.fillStyle='#f5c542';X.fillRect(lastS.i*cw+cw/2-3,ry(lastS.rsi)-3,6,6);}
+ if(p){
+  const linhas=[[p.entrada,'#f5c542','entrada'],[p.alvo,'#2ecc71','ALVO'],[p.stop,'#ff6b6b','STOP']];
+  X.font='bold 11px system-ui';
+  for(const L of linhas){
+   const yy=y(L[0]);if(yy<0||yy>HC)continue;
+   X.strokeStyle=L[1];X.setLineDash([6,5]);
+   X.beginPath();X.moveTo(0,yy);X.lineTo(W,yy);X.stroke();X.setLineDash([]);
+   X.fillStyle=L[1];X.fillText(L[2]+' '+usd(L[0]),W-120,yy-4);
+  }
+  let idx=velas.findIndex(v=>v.t>p.abertura-300000);
+  if(idx<0)idx=0;idx=Math.min(idx,velas.length-1);
+  const v=velas[idx],x=idx*cw+cw/2;
+  X.fillStyle='#ffffff';
+  if(p.lado==='compra'){const yy=Math.min(HC,y(v.n)+8);X.beginPath();X.moveTo(x,yy+7);X.lineTo(x-6,yy+16);X.lineTo(x+6,yy+16);X.closePath();X.fill();}
+  else{const yy=Math.max(0,y(v.x)-8);X.beginPath();X.moveTo(x,yy-7);X.lineTo(x-6,yy-16);X.lineTo(x+6,yy-16);X.closePath();X.fill();}
+ }
+ X.fillStyle='#5c7185';X.font='10px system-ui';
+ for(let i=0;i<velas.length;i+=12){X.fillText(new Date(velas[i].t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),i*cw+2,H-3);}
 }
-var cv=$('chuva'),cx=cv.getContext('2d');var col=[];
-function prepara(){cv.width=innerWidth;cv.height=innerHeight;col=[];var n=Math.floor(innerWidth/14);for(var i=0;i<n;i++){col.push(Math.random()*-150);}}
-prepara();onresize=prepara;
-var CH='01ｱｲｳｴｵｶｷｸｹｺ$';
-setInterval(function(){cx.fillStyle='rgba(0,0,0,.12)';cx.fillRect(0,0,cv.width,cv.height);cx.fillStyle='#0f0';cx.font='13px monospace';col.forEach(function(v,i){if(v>0){cx.fillText(CH[Math.floor(Math.random()*CH.length)],i*14,v);}col[i]=v>cv.height+Math.random()*500?0:v+16;});},70);
-setInterval(tick,10000);tick();
+
+$('bLiga').onclick=async()=>{try{await pega(est.ligado?'/api/desligar':'/api/ligar');}catch(e){}atualiza();};
+$('bFecha').onclick=async()=>{try{await pega('/api/painel?acao=fechar');}catch(e){}atualiza();};
+$('bReset').onclick=async()=>{if(confirm('Zerar o treino? Volta pra $10.000 e apaga o histórico.')){try{await pega('/api/painel?acao=resetar');}catch(e){}atualiza();}};
+atualiza();
+setInterval(atualiza,15000);
 </script>
 </body>
 </html>
