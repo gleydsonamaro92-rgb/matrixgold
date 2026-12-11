@@ -1,4 +1,4 @@
-// MATRIXGOLD CYBER 6.0 TURBO
+// MATRIXGOLD CYBER 6.1
 const express=require('express');
 const crypto=require('crypto');
 const fs=require('fs');
@@ -161,7 +161,7 @@ else{const ab=Object.keys(cfg.posicoes);if(ab.length)foco=ab[0];else if(ordem.le
 let graf='<div class="panel"><div class="term" style="color:#060">&gt; CARREGANDO GRAFICO...</div></div>';
 if(foco){try{graf=velasHTML(await klines(foco),foco);}catch(e){}}
 const stopN=Number(cfg.stopPercent)||0;
-return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="15"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MATRIXGOLD CYBER 6.0</title>'+CSS+'</head><body><div class="wrap">'
+return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="15"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MATRIXGOLD CYBER 6.1</title>'+CSS+'</head><body><div class="wrap">'
 +'<h1>MATRIXGOLD</h1><div class="sub">SISTEMA AUTONOMO DE TRADING :: RSI '+cfg.rsiPeriodo+' :: VELA '+cfg.intervalo+' :: FUSO BRASILIA</div>'
 +tick
 +(erroMsg?'<div class="msg">ERRO NO CICLO: '+esc(erroMsg)+'</div>':'')
@@ -182,7 +182,7 @@ return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" c
 +'<label><input type="checkbox" name="melhor"'+(cfg.melhor?' checked':'')+'> Entrar somente na melhor moeda</label>'
 +'<label>Modo: <input type="radio" name="modo" value="simulacao"'+(cfg.modo!=='real'?' checked':'')+'> Simulacao &nbsp; <input type="radio" name="modo" value="real"'+(cfg.modo==='real'?' checked':'')+'> REAL</label>'
 +'<label>Moedas (virgula):<br><input name="pares" value="'+cfg.pares.join(',')+'" style="width:100%"></label>'
-+'<label>Vela: <select name="intervalo"><option value="5m"'+(cfg.intervalo==='5m'?' selected':'')+'>5m</option><option value="15m"'+(cfg.intervalo==='15m'?' selected':'')+'>15m</option><option value="1h"'+(cfg.intervalo==='1h'?' selected':'')+'>1h</option></select></label>'
++'<label>Vela: <select name="intervalo"><option value="1m"'+(cfg.intervalo==='1m'?' selected':'')+'>1m</option><option value="5m"'+(cfg.intervalo==='5m'?' selected':'')+'>5m</option><option value="15m"'+(cfg.intervalo==='15m'?' selected':'')+'>15m</option><option value="1h"'+(cfg.intervalo==='1h'?' selected':'')+'>1h</option></select></label>'
 +'<label>Periodo RSI: <input name="rsiPeriodo" value="'+cfg.rsiPeriodo+'" size="4"></label>'
 +'<label>Comprar quando RSI &lt;= : <input name="rsiCompra" value="'+cfg.rsiCompra+'" size="4"></label>'
 +'<label>Fechar quando RSI voltar a: <input name="rsiNeutro" value="'+cfg.rsiNeutro+'" size="4"></label>'
@@ -207,7 +207,7 @@ if(!cfg.apiKey)return volta('Informe a API Key');
 cfg.melhor=b.melhor==='on';
 cfg.modo=b.modo==='real'?'real':'simulacao';
 cfg.pares=pares;
-cfg.intervalo=(b.intervalo==='5m'||b.intervalo==='1h')?b.intervalo:'15m';
+cfg.intervalo=(b.intervalo==='1m'||b.intervalo==='5m'||b.intervalo==='1h')?b.intervalo:'15m';
 cfg.rsiPeriodo=Number(b.rsiPeriodo)||14;
 cfg.rsiCompra=Number(b.rsiCompra)||30;
 cfg.rsiVenda=70;
@@ -217,8 +217,8 @@ cfg.valorOperacao=Number(b.valorOperacao)||1;
 cfg.saldoSim=Number(b.saldoSim)||100;
 if(!cfg.pin&&b.pin)cfg.pin=String(b.pin).trim();
 if(b.zerar==='on'){cfg.stats={w:0,l:0,pnl:0};cfg.hist=[];cfg.mg={};cfg.posicoes={};cfg.ops=[];}
-salvar();log('Config salvas. Modo '+cfg.modo+' :: '+pares.length+' moedas :: STOP '+(cfg.stopPercent>0?cfg.stopPercent+'%':'OFF'));
+salvar();log('Config salvas. Modo '+cfg.modo+' :: '+pares.length+' moedas :: Vela '+cfg.intervalo+' :: STOP '+(cfg.stopPercent>0?cfg.stopPercent+'%':'OFF'));
 volta('Salvo com sucesso');});
 setInterval(ciclo,60000);
 setTimeout(ciclo,3000);
-app.listen(PORT,function(){console.log('MatrixGold Cyber 6.0 rodando na porta '+PORT);});
+app.listen(PORT,function(){console.log('MatrixGold Cyber 6.1 rodando na porta '+PORT);});
