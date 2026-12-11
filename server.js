@@ -1,223 +1,300 @@
-// MATRIXGOLD v3.1 — server.js — espelho Binance + /config + DEBUG de conexao
-const http=require('http'),crypto=require('crypto'),fs=require('fs'),path=require('path');
-const PORT=process.env.PORT||3000;
-const CAB={'User-Agent':'Mozilla/5.0','Accept':'application/json'};
-const FAVORITOS=['PAXGUSDT','BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT','XRPUSDT','ADAUSDT','DOGEUSDT','LINKUSDT','AVAXUSDT','DOTUSDT','LTCUSDT','TRXUSDT'];
+// ============================================================
+//  MATRIXGOLD — server.js COMPLETO
+//  Robô RSI 14 (Binance Spot) + painel /status + painel /config
+// ============================================================
+const express = require('express');
+const crypto  = require('crypto');
+const fs      = require('fs');
+const path    = require('path');
 
-const estado={ligado:false,modo:'reversao',risco:'1to1',saldo:10000,pos:null,historico:[],log:[],preco:0,fonte:'',rsi:50,atualizado:0,ultimoFechamento:0,stats:{wins:0,losses:0},erro:'',par:'PAXGUSDT'};
-let velas=[],rsiAnterior=50;
-const RSI_P=14,ALVO=0.006,STOP=0.006,APOSTA=1000;
+const app = express();
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-const ARQ_CH=path.join(__dirname,'chaves.json');
-const ARQ_EST=path.join(__dirname,'estado.json');
-let ch={modo:'desligado',key:'',secret:'',pin:'',ordem:20};
-function carregaCh(){try{if(fs.existsSync(ARQ_CH))ch=Object.assign({modo:'desligado',key:'',secret:'',pin:'',ordem:20},JSON.parse(fs.readFileSync(ARQ_CH,'utf8')));}catch(e){}}
-function salvaCh(){try{fs.writeFileSync(ARQ_CH,JSON.stringify(ch));}catch(e){}}
-function conf(){return{modo:process.env.BINANCE_MODO||ch.modo,key:process.env.BINANCE_KEY||ch.key,secret:process.env.BINANCE_SECRET||ch.secret,usdt:Number(process.env.BINANCE_ORDEM_USDT||ch.ordem||20)};}
-function bUrl(){const m=conf().modo;return m==='demo'?'https://testnet.binance.vision':'https://api.binance.com';}
-function espAtivo(){const c=conf();return(c.modo==='demo'||c.modo==='real')&&!!c.key&&!!c.secret;}
+const PORT = process.env.PORT || 3000;
+const HOST = 'https://api.binance.com';
 
-function anota(m){estado.log.push(new Date().toISOString()+' | '+m);if(estado.log.length>60)estado.log=estado.log.slice(-60);console.log('LOG: '+m);}
-function salva(){try{fs.writeFileSync(ARQ_EST,JSON.stringify(estado));}catch(e){}}
-function carrega(){try{if(fs.existsSync(ARQ_EST))Object.assign(estado,JSON.parse(fs.readFileSync(ARQ_EST,'utf8')));}catch(e){}if(!estado.par)estado.par='PAXGUSDT';}
+// ---------------- Armazenamento (arquivo local) ----------------
+const DATA_DIR  = path.join(__dirname, 'data');
+const DATA_FILE = path.join(DATA_DIR, 'config.json');
+if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
-function rsiCalc(f){if(f.length<RSI_P+1)return 50;const u=f.slice(-(RSI_P+1));let g=0,p=0;for(let i=1;i<u.length;i++){const d=u[i]-u[i-1];if(d>=0)g+=d;else p-=d;}if(p===0)return 100;return Math.round((100-100/(1+g/p))*100)/100;}
+const configPadrao = {
+  apiKey:  process.env.BINANCE_API_KEY  || '',
+  apiSecret: process.env.BINANCE_API_SECRET || '',
+  modo: 'simulacao',
+  pares: ['BTCUSDT', 'ETHUSDT'],
+  intervalo: '15m',
+  rsiPeriodo: 14,
+  rsiCompra: 30,
+  rsiVenda: 70,
+  valorOperacao: 20,
+  saldoSim: 1000,
+  pin: '',
+  posicoes: {}
+};
 
-async function pegaPreco(){
-  const par=estado.par||'PAXGUSDT';
-  try{
-    const r=await fetch('https://api.binance.com/api/v3/klines?symbol='+par+'&interval=5m&limit=100',{headers:CAB});
-    const d=await r.json();
-    if(!Array.isArray(d)||d.length<20)throw new Error('resposta estranha');
-    velas=d.map(v=>Number(v[4]));
-    estado.preco=velas[velas.length-1];estado.fonte=par.replace('USDT','/USDT');
-    estado.rsi=rsiCalc(velas);estado.atualizado=Date.now();estado.erro='';
-  }catch(e){estado.erro='Sem resposta: '+e.message;}
+let config;
+try {
+  config = Object.assign({}, configPadrao, JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
+} catch (e) {
+  config = { ...configPadrao };
 }
 
-function abrePos(lado){
-  if(Date.now()-estado.ultimoFechamento<5*60*1000)return;
-  const en=estado.preco;
-  const al=lado==='compra'?en*(1+ALVO):en*(1-ALVO);
-  const st=lado==='compra'?en*(1-STOP):en*(1+STOP);
-  estado.pos={lado,entrada:en,abertura:Date.now(),alvo:al,stop:st,aposta:APOSTA,par:estado.par};
-  anota('ABRIU '+lado.toUpperCase()+' '+estado.par+' a '+en.toFixed(4)+' | alvo '+al.toFixed(4)+' | stop '+st.toFixed(4));
-  salva();
+function persistir() {
+  try { fs.writeFileSync(DATA_FILE, JSON.stringify(config, null, 2)); }
+  catch (e) { console.log('⚠️ Não consegui salvar config:', e.message); }
 }
-function fechaPos(saida,motivo){
-  const p=estado.pos;if(!p)return;
-  const un=p.aposta/p.entrada;
-  let r=p.lado==='compra'?(saida-p.entrada)*un:(p.entrada-saida)*un;
-  r=Math.round(r*100)/100;
-  estado.saldo=Math.round((estado.saldo+r)*100)/100;
-  if(r>=0)estado.stats.wins++;else estado.stats.losses++;
-  estado.historico.push({par:p.par,lado:p.lado,entrada:p.entrada,saida,resultado:r,motivo,durouMin:Math.round((Date.now()-p.abertura)/60000)});
-  if(estado.historico.length>100)estado.historico=estado.historico.slice(-100);
-  estado.pos=null;estado.ultimoFechamento=Date.now();
-  anota('FECHOU ('+motivo+'): '+(r>=0?'+':'')+r+' USD | saldo '+estado.saldo);salva();
+
+// ---------------- Estado do bot ----------------
+const bot = { inicio: Date.now(), ultimoCiclo: null, erro: null, ultimoRSI: {}, operacoes: [], saldoRealUSDT: null };
+
+function registrar(texto) {
+  const hora = new Date().toLocaleTimeString('pt-BR');
+  bot.operacoes.unshift({ hora, texto });
+  if (bot.operacoes.length > 60) bot.operacoes.pop();
+  console.log('[' + hora + '] ' + texto);
 }
-async function pensa(){
-  if(!estado.ligado){rsiAnterior=estado.rsi;return;}
-  if(estado.preco<=0){rsiAnterior=estado.rsi;return;}
-  if(!estado.pos){
-    if(rsiAnterior>=70&&estado.rsi<70)abrePos('venda');
-    else if(rsiAnterior<=30&&estado.rsi>30)abrePos('compra');
-  }else{
-    const p=estado.pos;
-    if(p.lado==='compra'){if(estado.preco>=p.alvo)fechaPos(p.alvo,'alvo');else if(estado.preco<=p.stop)fechaPos(p.stop,'stop');}
-    else{if(estado.preco<=p.alvo)fechaPos(p.alvo,'alvo');else if(estado.preco>=p.stop)fechaPos(p.stop,'stop');}
+
+// ---------------- Binance: helpers ----------------
+async function fetchJSON(url, options = {}) {
+  const controle = new AbortController();
+  const t = setTimeout(() => controle.abort(), 15000);
+  try {
+    const r = await fetch(url, { ...options, signal: controle.signal });
+    const texto = await r.text();
+    let dados;
+    try { dados = JSON.parse(texto); } catch (e) { throw new Error('Resposta não-JSON: ' + texto.slice(0, 120)); }
+    if (!r.ok) throw new Error('Binance ' + r.status + ': ' + (dados.msg || texto.slice(0, 120)));
+    return dados;
+  } finally { clearTimeout(t); }
+}
+
+function assinar(query) {
+  return crypto.createHmac('sha256', config.apiSecret).update(query).digest('hex');
+}
+
+async function requisicaoAssinada(metodo, caminho, params = {}) {
+  params.timestamp = Date.now();
+  params.recvWindow = 10000;
+  const query = new URLSearchParams(params).toString();
+  const url = HOST + caminho + '?' + query + '&signature=' + assinar(query);
+  return fetchJSON(url, { method: metodo, headers: { 'X-MBX-APIKEY': config.apiKey } });
+}
+
+// ---------------- RSI 14 (método de Wilder) ----------------
+function calcularRSI(fechamentos, periodo) {
+  if (fechamentos.length < periodo + 1) return null;
+  let ganho = 0, perda = 0;
+  for (let i = 1; i <= periodo; i++) {
+    const d = fechamentos[i] - fechamentos[i - 1];
+    if (d >= 0) ganho += d; else perda -= d;
   }
-  rsiAnterior=estado.rsi;
-}
-
-// -------- ESPELHO BINANCE (v3.1 com DEBUG) --------
-async function espChamada(met,cam,params){
-  if(!espAtivo())return null;
-  const c=conf();
-  try{
-    const p=Object.assign({},params||{});p.timestamp=Date.now();p.recvWindow=20000;
-    const qs=new URLSearchParams(p).toString();
-    const sig=crypto.createHmac('sha256',c.secret).update(qs).digest('hex');
-    const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),12000);
-    const r=await fetch(bUrl()+cam+'?'+qs+'&signature='+sig,{method:met,signal:ac.signal,headers:{'User-Agent':'Mozilla/5.0','X-MBX-APIKEY':c.key}});
-    clearTimeout(tm);
-    return await r.json();
-  }catch(e){anota('DEBUG rede falhou: '+String(e.message||e).slice(0,90));return null;}
-}
-async function espTeste(){
-  const c=conf();const falta=[];
-  if(!c.key)falta.push('KEY vazia');
-  if(!c.secret)falta.push('SECRET vazio');
-  if(!falta.length&&c.modo!=='real'&&c.modo!=='demo')falta.push('modo "'+c.modo+'"');
-  if(falta.length)return{ok:false,msg:'⚠️ CHAVES NAO CHEGARAM: '+falta.join(' + ')+' — cola tudo de novo e salva'};
-  const r=await espChamada('GET','/api/v3/account',{});
-  if(r&&Array.isArray(r.balances)){
-    let u=0;r.balances.forEach(b=>{if(b.asset==='USDT')u+=Number(b.free)+Number(b.locked);});
-    return{ok:true,msg:'CONECTADO ✅ Saldo USDT: '+u.toFixed(2)};
+  let mediaG = ganho / periodo, mediaP = perda / periodo;
+  for (let i = periodo + 1; i < fechamentos.length; i++) {
+    const d = fechamentos[i] - fechamentos[i - 1];
+    mediaG = (mediaG * (periodo - 1) + Math.max(d, 0)) / periodo;
+    mediaP = (mediaP * (periodo - 1) + Math.max(-d, 0)) / periodo;
   }
-  let causa,dica='';
-  if(!r){causa='SEM RESPOSTA: o servidor nao conseguiu falar com a Binance (rede/timeout)';}
-  else{
-    const cod=(r.code!==undefined)?r.code:'(sem codigo)';
-    const msg=String(r.msg||'').slice(0,80);
-    causa='BINANCE RESPONDEU: codigo '+cod+' — '+msg;
-    if(r.code===-2015||r.code===-2014)dica=' → KEY/SECRET errados ou IP restrito na chave';
-    else if(r.code===-2018)dica=' → liga "Spot Trading" na chave';
-    else if(r.code===-1021)dica=' → relogio: espera 1 min e testa de novo';
-    else if(r.code===0||String(r.msg||'').indexOf('restricted location')>=0)dica=' → IP do RENDER bloqueado pela Binance — ME AVISA que trocamos a regiao do servidor!';
-    else if(r.code===-1022)dica=' → SECRET nao bate com a KEY — confere se sao da mesma chave';
-  }
-  anota('DEBUG teste: '+causa+dica);
-  return{ok:false,msg:causa+dica};
-}
-async function espSaldo(ativo){
-  const r=await espChamada('GET','/api/v3/account',{});
-  if(!r||!Array.isArray(r.balances))return 0;
-  let t=0;for(const b of r.balances){if(b.asset===ativo)t=Number(b.free)+Number(b.locked);}
-  return t;
-}
-async function espVende(tem,par){
-  try{
-    const r=await fetch(bUrl()+'/api/v3/exchangeInfo?symbol='+par,{headers:CAB});
-    const d=await r.json();let step=0.001;
-    (d.symbols||[]).forEach(s=>(s.filters||[]).forEach(f=>{if(f.filterType==='LOT_SIZE')step=Number(f.stepSize);}));
-    const casas=Math.round(1/step);const qtd=Math.floor(tem*casas)/casas;
-    if(qtd<=0)return;
-    const res=await espChamada('POST','/api/v3/order',{symbol:par,side:'SELL',type:'MARKET',quantity:qtd});
-    if(res&&res.orderId)anota('ESPELHO ('+par+'): VENDA ok, ordem '+res.orderId);
-    else anota('ESPELHO ('+par+'): venda falhou '+(res?JSON.stringify(res).slice(0,110):'sem resposta'));
-  }catch(e){}
-}
-setInterval(async()=>{
-  if(!espAtivo())return;
-  try{
-    const par=estado.par||'PAXGUSDT',ativo=par.replace('USDT','');
-    const comprado=estado.pos&&estado.pos.lado==='compra';
-    const tem=await espSaldo(ativo);
-    if(comprado&&tem<=0){
-      const res=await espChamada('POST','/api/v3/order',{symbol:par,side:'BUY',type:'MARKET',quoteOrderQty:conf().usdt});
-      if(res&&res.orderId)anota('ESPELHO REAL ('+par+'): COMPRA ok, ordem '+res.orderId);
-      else anota('ESPELHO ('+par+'): compra falhou '+(res?JSON.stringify(res).slice(0,110):'sem resposta'));
-    }else if(!comprado&&tem>0){await espVende(tem,par);}
-  }catch(e){}
-},60000);
-
-// -------- PAGINA /config --------
-function pagConfig(msg,ok){
-  const c=conf(),salvo=!!ch.key;
-  const st=espAtivo()?'<b style="color:#2ecc71">ESPELHO '+c.modo.toUpperCase()+' ARMADO ✅</b>':(salvo?'<b style="color:#f5c542">chave salva · modo '+c.modo+'</b>':'<b style="color:#ff6b6b">desligado</b>');
-  const banner=msg?'<div style="background:'+(ok?'#0e2a1a':'#2a0f0f')+';border:1px solid '+(ok?'#2ecc71':'#ff6b6b')+';color:'+(ok?'#2ecc71':'#ff6b6b')+';padding:12px;border-radius:10px;font-weight:700;margin:10px 0">'+msg+'</div>':'';
-  const pinLabel=salvo?'PIN atual:':'Escolhe um PIN (4 a 8 numeros) — tranca esta pagina:';
-  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MatrixGold — Conta Binance</title>
-<style>body{background:#090e13;color:#e8f0f7;font-family:system-ui,sans-serif;max-width:520px;margin:0 auto;padding:16px}h1{font-size:18px;color:#f5c542}
-label{display:block;font-size:12px;color:#7f95a8;margin:12px 0 4px}input,select{width:100%;padding:11px;border-radius:10px;border:1px solid #1f2c3d;background:#0f1620;color:#e8f0f7;font-size:14px;box-sizing:border-box}
-button{width:100%;padding:13px;margin-top:16px;border:0;border-radius:10px;background:#f5c542;color:#1a1400;font-weight:700;font-size:14px}
-.st{font-size:13px;background:#0f1620;border:1px solid #1f2c3d;border-radius:10px;padding:10px;margin:8px 0}.nota{font-size:11px;color:#7f95a8;margin-top:14px;line-height:1.6}</style></head><body>
-<h1>🔑 MatrixGold — Conta Binance</h1>
-<div class="st">Agora: ${st} · ordem: ${c.usdt} USDT · par: ${estado.par}</div>${banner}
-<form method="POST" action="/config">
-<label>Modo</label><select name="modo">
-<option value="real"${c.modo==='real'?' selected':''}>🔴 REAL — ordens de verdade</option>
-<option value="demo"${c.modo==='demo'?' selected':''}>🟡 DEMO — testnet</option>
-<option value="desligado"${c.modo==='desligado'?' selected':''}>⚫ DESLIGADO — só papel</option></select>
-<label>API Key</label><input name="key" autocomplete="off" placeholder="${salvo?'*** salva — vazio pra manter':'cola tua API Key'}">
-<label>API Secret</label><input name="secret" type="password" autocomplete="off" placeholder="${salvo?'*** salvo — vazio pra manter':'cola teu Secret'}">
-<label>Valor por ordem (USDT)</label><input name="ordem" inputmode="numeric" value="${c.usdt}">
-<label>${pinLabel}</label><input name="pin" type="password" inputmode="numeric" autocomplete="off">
-<button>🔒 SALVAR E TESTAR CONEXÃO</button></form>
-<div class="nota">Regras da chave: Leitura ✅ + Spot Trading ✅ + Saque ❌ + IP Unrestricted.<br>Chaves ficam SÓ no servidor. Anota teu PIN!</div>
-</body></html>`;
+  if (mediaP === 0) return 100;
+  return 100 - 100 / (1 + mediaG / mediaP);
 }
 
-// -------- SERVIDOR --------
-http.createServer(async(req,res)=>{
-  const u=new URL(req.url,'http://x');
-  const rota=u.pathname;
-  if(rota==='/api/estado'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(estado));return;}
-  if(rota==='/api/pulse'){res.writeHead(200,{'Content-Type':'text/plain'});res.end('ok');return;}
-  if(rota==='/api/ligar'){if(!estado.ligado){estado.ligado=true;anota('Robo LIGADO.');salva();}res.writeHead(200,{'Content-Type':'text/html'});res.end('<meta charset="UTF-8"><body style="background:#090e13;color:#2ecc71;font-family:sans-serif;text-align:center;padding-top:60px"><h1>✅ Robô LIGADO</h1><a style="color:#f5c542" href="/">← voltar</a></body>');return;}
-  if(rota==='/api/desligar'){estado.ligado=false;anota('Robo DESLIGADO.');salva();res.writeHead(200,{'Content-Type':'text/html'});res.end('<meta charset="UTF-8"><body style="background:#090e13;color:#ff6b6b;font-family:sans-serif;text-align:center;padding-top:60px"><h1>⛔ Robô DESLIGADO</h1><a style="color:#f5c542" href="/">← voltar</a></body>');return;}
-  if(rota==='/api/par'){
-    const s=(u.searchParams.get('symbol')||'').toUpperCase();
-    if(estado.pos){res.writeHead(200,{'Content-Type':'text/plain'});res.end('PAR TRAVADO: fecha a posicao primeiro!');return;}
-    if(!/^[A-Z0-9]{2,16}USDT$/.test(s)){res.end('simbolo invalido');return;}
-    try{const r=await fetch('https://api.binance.com/api/v3/ticker/price?symbol='+s,{headers:CAB});const d=await r.json();
-      if(d.price){estado.par=s;anota('PAR TROCADO: '+s);salva();res.end('par trocado para '+s);}else res.end('par nao existe na Binance');
-    }catch(e){res.end('erro ao conferir par');}
+// ---------------- Filtros da Binance (precisão da quantidade) ----------------
+const passoPorPar = {};
+async function obterPasso(symbol) {
+  if (passoPorPar[symbol]) return passoPorPar[symbol];
+  const info = await fetchJSON(HOST + '/api/v3/exchangeInfo?symbol=' + symbol);
+  const f = info.symbols[0].filters.find(x => x.filterType === 'LOT_SIZE');
+  passoPorPar[symbol] = f.stepSize;
+  return f.stepSize;
+}
+function ajustarQty(qty, passo) {
+  const p = parseFloat(passo);
+  const casas = (String(passo).split('.')[1] || '').length;
+  return Number((Math.floor(qty / p) * p).toFixed(casas));
+}
+
+// ---------------- Operações ----------------
+async function comprar(symbol, precoRef) {
+  const valor = Number(config.valorOperacao);
+  if (config.modo === 'simulacao') {
+    const qty = valor / precoRef;
+    config.saldoSim -= valor;
+    config.posicoes[symbol] = { qty, preco: precoRef };
+    persistir();
+    registrar('🧪 COMPRA simulada: ' + qty.toFixed(6) + ' ' + symbol.replace('USDT', '') + ' @ ' + precoRef.toFixed(2) + ' USDT');
     return;
   }
-  if(rota==='/config'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/html'});res.end(pagConfig());return;}
-  if(rota==='/config'&&req.method==='POST'){
-    let b='';req.on('data',d=>b+=d);
-    req.on('end',async()=>{
-      const f=new URLSearchParams(b);
-      const modo=f.get('modo')||'desligado',key=(f.get('key')||'').trim(),sec=(f.get('secret')||'').trim();
-      const pin=(f.get('pin')||'').trim(),ordem=Number(f.get('ordem')||20);
-      const jaTem=!!ch.key;
-      if(jaTem&&ch.pin&&pin!==ch.pin){res.writeHead(200,{'Content-Type':'text/html'});res.end(pagConfig('❌ PIN errado!',false));return;}
-      if(!jaTem&&!/^\d{4,8}$/.test(pin)){res.writeHead(200,{'Content-Type':'text/html'});res.end(pagConfig('❌ Escolhe um PIN de 4 a 8 numeros!',false));return;}
-      if(!jaTem)ch.pin=pin;
-      ch.modo=modo;
-      if(key)ch.key=key;
-      if(sec)ch.secret=sec;
-      ch.ordem=ordem>0?ordem:20;
-      salvaCh();
-      anota('CONFIG: modo '+modo+' | key '+(key?key.length+' caracteres':'vazio')+' | secret '+(sec?sec.length+' caracteres':'vazio')+' | ordem '+ch.ordem+' USDT');
-      const t=await espTeste();
-      res.writeHead(200,{'Content-Type':'text/html'});res.end(pagConfig(t.msg,t.ok));
-    });
+  const ordem = await requisicaoAssinada('POST', '/api/v3/order', { symbol, side: 'BUY', type: 'MARKET', quoteOrderQty: valor });
+  const qty = parseFloat(ordem.executedQty);
+  const gasto = parseFloat(ordem.cummulativeQuoteQty);
+  if (!qty) throw new Error('Compra sem execução: ' + JSON.stringify(ordem).slice(0, 150));
+  config.posicoes[symbol] = { qty, preco: gasto / qty };
+  persistir();
+  registrar('💰 COMPRA REAL: ' + qty + ' ' + symbol + ' @ ~' + (gasto / qty).toFixed(2) + ' USDT');
+}
+
+async function vender(symbol, precoRef) {
+  const pos = config.posicoes[symbol];
+  if (!pos) return;
+  if (config.modo === 'simulacao') {
+    const valor = pos.qty * precoRef;
+    const lucro = valor - pos.qty * pos.preco;
+    config.saldoSim += valor;
+    delete config.posicoes[symbol];
+    persistir();
+    registrar('🧪 VENDA simulada: +' + valor.toFixed(2) + ' USDT (' + (lucro >= 0 ? 'lucro' : 'prejuízo') + ' ' + lucro.toFixed(2) + ')');
     return;
   }
-  if(rota==='/'||rota==='/index.html'){
-    try{res.writeHead(200,{'Content-Type':'text/html'});res.end(fs.readFileSync(path.join(__dirname,'index.html')));}
-    catch(e){res.writeHead(200,{'Content-Type':'text/plain'});res.end('MatrixGold v3.1 online. Faltando index.html');}
-    return;
+  const passo = await obterPasso(symbol);
+  const qty = ajustarQty(pos.qty, passo);
+  if (qty <= 0) { delete config.posicoes[symbol]; persistir(); registrar('⚠️ Qtde insuficiente p/ vender ' + symbol + ' (dust)'); return; }
+  const ordem = await requisicaoAssinada('POST', '/api/v3/order', { symbol, side: 'SELL', type: 'MARKET', quantity: qty });
+  const recebido = parseFloat(ordem.cummulativeQuoteQty);
+  const lucro = recebido - pos.qty * pos.preco;
+  delete config.posicoes[symbol];
+  persistir();
+  registrar('💰 VENDA REAL: +' + recebido.toFixed(2) + ' USDT (' + (lucro >= 0 ? 'lucro' : 'prejuízo') + ' ' + lucro.toFixed(2) + ')');
+}
+
+// ---------------- Ciclo principal (roda a cada 1 min) ----------------
+let cicloRodando = false;
+async function ciclo() {
+  if (cicloRodando || !config.pares.length) return;
+  cicloRodando = true;
+  try {
+    for (const symbol of config.pares) {
+      const dados = await fetchJSON(HOST + '/api/v3/klines?symbol=' + symbol + '&interval=' + config.intervalo + '&limit=100');
+      const fechamentos = dados.map(k => parseFloat(k[4]));
+      const rsi = calcularRSI(fechamentos, Number(config.rsiPeriodo) || 14);
+      if (rsi === null) continue;
+      bot.ultimoRSI[symbol] = Math.round(rsi * 10) / 10;
+      const preco = fechamentos[fechamentos.length - 1];
+      const temPos = !!config.posicoes[symbol];
+      if (!temPos && rsi <= Number(config.rsiCompra))      await comprar(symbol, preco);
+      else if (temPos && rsi >= Number(config.rsiVenda))  await vender(symbol, preco);
+    }
+    bot.ultimoCiclo = new Date().toLocaleTimeString('pt-BR');
+    bot.erro = null;
+    if (config.modo === 'real') await atualizarSaldoReal();
+  } catch (e) {
+    bot.erro = e.message || String(e);
+    registrar('⚠️ Erro no ciclo: ' + bot.erro);
+  } finally {
+    cicloRodando = false;
   }
-  res.writeHead(404);res.end('nao achado');
-}).listen(PORT,()=>console.log('MATRIXGOLD v3.1 online | porta '+PORT));
+}
 
-setInterval(async()=>{await pegaPreco();await pensa();},30000);
+async function atualizarSaldoReal() {
+  try {
+    const conta = await requisicaoAssinada('GET', '/api/v3/account');
+    const usdt = (conta.balances || []).find(b => b.asset === 'USDT');
+    bot.saldoRealUSDT = usdt ? Number(usdt.free) : null;
+  } catch (e) { bot.saldoRealUSDT = null; }
+}
 
-carregaCh();carrega();
-anota('Robo '+(estado.ligado?'LIGADO.':'desligado.')+' | par '+estado.par);
-pegaPreco();
+// ---------------- Páginas ----------------
+function check(v, atual) { return v === atual ? 'checked' : ''; }
+function sel(v, atual)  { return v === atual ? 'selected' : ''; }
+
+app.get('/', (req, res) => res.redirect('/status'));
+
+app.get('/status', (req, res) => {
+  const min = Math.floor((Date.now() - bot.inicio) / 60000);
+  const uptime = min >= 60 ? Math.floor(min / 60) + 'h ' + (min % 60) + 'min' : min + ' min';
+  const modoTxt = config.modo === 'real' ? '💰 REAL' : '🧪 SIMULAÇÃO';
+  const corModo = config.modo === 'real' ? '#f44336' : '#4caf50';
+  const saldo = config.modo === 'real'
+    ? (bot.saldoRealUSDT !== null ? bot.saldoRealUSDT.toFixed(2) + ' USDT (Binance)' : '—')
+    : config.saldoSim.toFixed(2) + ' USDT (simulado)';
+  let chips = Object.keys(bot.ultimoRSI).map(s => {
+    const v = bot.ultimoRSI[s];
+    const cor = v <= Number(config.rsiCompra) ? '#4caf50' : (v >= Number(config.rsiVenda) ? '#f44336' : '#2196f3');
+    return '<div style="display:inline-block;background:#222;padding:10px 16px;margin:4px;border-radius:8px;border:1px solid #444">' +
+           '<b style="color:#ddd">' + s + '</b><br><span style="font-size:22px;color:' + cor + '">' + v + '</span></div>';
+  }).join('');
+  if (!chips) chips = '<p style="color:#888">Aguardando o primeiro ciclo (até 1 minuto)…</p>';
+  let pos = Object.keys(config.posicoes).map(s => {
+    const p = config.posicoes[s];
+    return '<tr><td><b>' + s + '</b></td><td>' + p.qty.toFixed(6) + '</td><td>' + p.preco.toFixed(2) + ' USDT</td></tr>';
+  }).join('');
+  const tabelaPos = pos ? '<table border="1" cellpadding="8" style="border-collapse:collapse;width:100%"><tr style="color:#888"><th>Par</th><th>Quantidade</th><th>Preço de compra</th></tr>' + pos + '</table>' : '<p style="color:#888">Nenhuma posição aberta agora.</p>';
+  const linhas = bot.operacoes.map(o => '<tr><td style="white-space:nowrap;color:#888">' + o.hora + '</td><td>' + o.texto + '</td></tr>').join('');
+  const tabela = linhas ? '<table border="1" cellpadding="8" style="border-collapse:collapse;width:100%"><tr style="color:#888"><th>Hora</th><th>Ação</th></tr>' + linhas + '</table>'
+    : '<p style="color:#888">Nenhuma operação ainda — o robô compra quando o RSI cai abaixo de ' + config.rsiCompra + ' e vende acima de ' + config.rsiVenda + '.</p>';
+  const banner = !config.apiKey ? '<p style="background:#5c2b2b;padding:10px;border-radius:8px">⚠️ Sem API Key configurada — <a href="/config" style="color:#ffd54f">clique aqui</a> para configurar.</p>' : '';
+  const erro = bot.erro ? '<p style="background:#5c2b2b;padding:10px;border-radius:8px">⚠️ Último erro: ' + bot.erro + '</p>' : '';
+  res.send(
+    '<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="10"><title>MatrixGold — Status</title></head>' +
+    '<body style="font-family:sans-serif;background:#111;color:#eee;padding:30px;max-width:820px;margin:auto">' +
+    '<h1>🤖 MatrixGold — Painel do Robô</h1>' + banner + erro +
+    '<p><b>Status:</b> 🟢 Online há ' + uptime + ' · <b>Modo:</b> <span style="color:' + corModo + '">' + modoTxt + '</span></p>' +
+    '<p><b>Saldo:</b> ' + saldo + ' · <b>Último ciclo:</b> ' + (bot.ultimoCiclo || '—') + '</p>' +
+    '<h3>📉 RSI atual:</h3>' + chips +
+    '<h3>📦 Posições abertas:</h3>' + tabelaPos +
+    '<h3>📜 Últimas ações:</h3>' + tabela +
+    '<p style="color:#888;margin-top:20px">Atualiza sozinho a cada 10s · <a href="/config" style="color:#ffd54f">⚙️ Configurações</a></p>' +
+    '</body></html>');
+});
+
+app.get('/config', (req, res) => {
+  const msg = req.query.msg ? String(req.query.msg) : '';
+  const keyDica = config.apiKey ? '(salva: ' + config.apiKey.slice(0, 4) + '…' + config.apiKey.slice(-4) + ' — deixe vazio p/ manter)' : '';
+  const pinCampo = config.pin
+    ? '<label>🔑 PIN atual (obrigatório p/ salvar)<input type="password" name="pin" required></label>'
+    : '<label>🔑 Criar PIN de proteção (opcional, recomendado)<input type="text" name="pin" inputmode="numeric" placeholder="ex: 1234"></label>';
+  res.send(
+    '<html><head><meta charset="utf-8"><title>MatrixGold — Config</title></head>' +
+    '<body style="font-family:sans-serif;background:#111;color:#eee;padding:30px;max-width:640px;margin:auto">' +
+    '<h1>⚙️ MatrixGold — Configurações</h1>' +
+    (msg ? '<p style="background:#1e3a1e;padding:10px;border-radius:8px">' + msg + '</p>' : '') +
+    '<form method="POST" action="/config" style="display:grid;gap:14px">' +
+    '<label>API Key ' + keyDica + '<input type="text" name="apiKey" style="width:100%"></label>' +
+    '<label>API Secret (deixe vazio p/ manter a salva)<input type="password" name="apiSecret" style="width:100%"></label>' +
+    '<label>Modo de operação:<br>' +
+    '<input type="radio" name="modo" value="simulacao" ' + check('simulacao', config.modo) + '> 🧪 Simulação &nbsp;&nbsp;' +
+    '<input type="radio" name="modo" value="real" ' + check('real', config.modo) + '> 💰 Real</label>' +
+    '<label>Pares (separados por vírgula)<input type="text" name="pares" value="' + config.pares.join(', ') + '" style="width:100%"></label>' +
+    '<label>Vela dos candles:<select name="intervalo">' +
+    '<option value="5m" ' + sel('5m', config.intervalo) + '>5 minutos</option>' +
+    '<option value="15m" ' + sel('15m', config.intervalo) + '>15 minutos (recomendado)</option>' +
+    '<option value="1h" ' + sel('1h', config.intervalo) + '>1 hora</option></select></label>' +
+    '<label>Período do RSI <input type="number" name="rsiPeriodo" value="' + config.rsiPeriodo + '" style="width:80px"></label>' +
+    '<label>Comprar quando RSI ficar abaixo de <input type="number" name="rsiCompra" value="' + config.rsiCompra + '" style="width:80px"></label>' +
+    '<label>Vender quando RSI passar de <input type="number" name="rsiVenda" value="' + config.rsiVenda + '" style="width:80px"></label>' +
+    '<label>Valor por operação (USDT) <input type="number" name="valorOperacao" value="' + config.valorOperacao + '" style="width:100px"></label>' +
+    '<label>Saldo inicial da simulação (USDT) <input type="number" name="saldoSim" value="' + config.saldoSim + '" style="width:100px"></label>' +
+    pinCampo +
+    '<button type="submit" style="padding:12px;background:#4caf50;border:0;color:#000;font-weight:bold;border-radius:8px;cursor:pointer">💾 SALVAR</button>' +
+    '</form><p style="color:#888;margin-top:20px"><a href="/status" style="color:#ffd54f">← Voltar ao painel</a></p>' +
+    '</body></html>');
+});
+
+app.post('/config', (req, res) => {
+  const b = req.body;
+  const voltar = (m) => res.redirect('/config?msg=' + encodeURIComponent(m));
+  if (config.pin && String(b.pin || '') !== config.pin) return voltar('❌ PIN incorreto — nada foi salvo.');
+  const pares = String(b.pares || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+  if (!pares.length) return voltar('❌ Informe pelo menos um par (ex: BTCUSDT, ETHUSDT).');
+  if (String(b.apiKey || '').trim())    config.apiKey    = String(b.apiKey).trim();
+  if (String(b.apiSecret || '').trim()) config.apiSecret = String(b.apiSecret).trim();
+  if (!config.apiKey) return voltar('❌ Informe a API Key.');
+  config.modo          = b.modo === 'real' ? 'real' : 'simulacao';
+  config.pares         = pares;
+  config.intervalo     = ['5m', '15m', '1h'].includes(b.intervalo) ? b.intervalo : '15m';
+  config.rsiPeriodo    = Number(b.rsiPeriodo) || 14;
+  config.rsiCompra     = Number(b.rsiCompra) || 30;
+  config.rsiVenda      = Number(b.rsiVenda) || 70;
+  config.valorOperacao = Number(b.valorOperacao) > 0 ? Number(b.valorOperacao) : 20;
+  config.saldoSim      = Number(b.saldoSim) >= 0 ? Number(b.saldoSim) : 1000;
+  if (!config.pin && String(b.pin || '').trim()) config.pin = String(b.pin).trim();
+  persistir();
+  registrar('⚙️ Configuração salva — modo: ' + config.modo + ', pares: ' + pares.join(', '));
+  voltar('✅ Salvo com sucesso! O robô já está usando a nova configuração.');
+});
+
+// ---------------- Start ----------------
+setInterval(ciclo, 60000);
+setTimeout(ciclo, 5000);
+app.listen(PORT, () => console.log('🚀 MatrixGold rodando na porta ' + PORT));
