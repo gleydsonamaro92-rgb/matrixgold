@@ -12,3 +12,4 @@
     "node": ">=18"
   }
 }
+app.listen(PORT,()=>console.log('🚀 MatrixGold 3.0 — porta '+PORT));
