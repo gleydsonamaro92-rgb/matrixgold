@@ -1,4 +1,4 @@
-// MONEYAI 7.3 MONEY RAIN
+// MONEYAI 7.4 PWA EDITION
 const express=require('express');
 const crypto=require('crypto');
 const fs=require('fs');
@@ -75,6 +75,7 @@ if(livres.length){if(cfg.melhor)await abrir(livres[0].s,livres[0].p);else for(co
 cicloHora=new Date().toLocaleTimeString('pt-BR',TZ);erroMsg=null;}
 catch(e){erroMsg=String(e.message||e);}finally{rodando=false;}}
 const esc=function(x){return String(x).replace(/</g,'&lt;');};
+const LOGO='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0e3b26"/><stop offset="1" stop-color="#050505"/></linearGradient><linearGradient id="n" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00e676"/><stop offset="1" stop-color="#00b85e"/></linearGradient></defs><rect width="512" height="512" rx="115" fill="url(#b)"/><g transform="rotate(-8 256 256)"><rect x="86" y="150" width="340" height="216" rx="24" fill="url(#n)"/><rect x="118" y="182" width="276" height="152" rx="14" fill="none" stroke="#0a3d1f" stroke-width="6" opacity=".35"/><circle cx="256" cy="258" r="78" fill="rgba(4,20,10,.28)"/><text x="256" y="328" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-size="200" font-weight="900" fill="#ffd700">$</text></g><circle cx="130" cy="418" r="9" fill="#ffd700" opacity=".85"/><circle cx="178" cy="452" r="6" fill="#00e676" opacity=".8"/><circle cx="92" cy="372" r="5" fill="#00e676" opacity=".8"/></svg>';
 const CSS='<style>@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap");'
 +'@keyframes rain{to{transform:translateY(110vh) rotate(320deg)}}'
 +'@keyframes mv{from{transform:translateX(0)}to{transform:translateX(-50%)}}'
@@ -174,9 +175,14 @@ else for(const s of ks){const p=cfg.posicoes[s];posHTML+='<div class="row"><span
 let termHTML='';for(const h of cfg.hist)termHTML+='<div><span class="t">'+fmtHora(h.t)+'</span> '+esc(h.txt)+'</div>';
 const st=cfg.stats;
 const html='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-+'<title>MoneyAI 7.3</title>'+CSS+'</head><body>'+rainHTML()+'<div class="wrap">'
++'<title>MoneyAI 7.4</title>'
++'<link rel="manifest" href="/manifest.json">'
++'<link rel="icon" href="/logo.svg" type="image/svg+xml">'
++'<link rel="apple-touch-icon" href="/logo.svg">'
++'<meta name="theme-color" content="#050505">'
++CSS+'</head><body>'+rainHTML()+'<div class="wrap">'
 +'<h1>MONEY<span class="gold">AI</span></h1>'
-+'<div class="sub">MONEYAI v7.3 :: '+cfg.modo.toUpperCase()+' :: RSI '+cfg.rsiPeriodo+'p ('+cfg.rsiCompra+'/'+cfg.rsiNeutro+') :: velas '+cfg.intervalo+'</div>'
++'<div class="sub">MONEYAI v7.4 :: '+cfg.modo.toUpperCase()+' :: RSI '+cfg.rsiPeriodo+'p ('+cfg.rsiCompra+'/'+cfg.rsiNeutro+') :: velas '+cfg.intervalo+'</div>'
 +'<div class="tick"><div class="tickin">'+barra+'</div></div>'
 +(erroMsg?'<div class="msg">ERRO: '+esc(erroMsg)+'</div>':'')
 +'<div class="panel"><div class="ptitle">Status :: ciclo '+cicloHora+' :: uptime '+Math.floor((Date.now()-BOOT)/60000)+' min</div>'
@@ -195,6 +201,10 @@ const html='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewpor
 +'<form method="POST" action="/reset" onsubmit="return confirm(\'Zerar estatísticas?\')"><input name="pin" type="password" placeholder="PIN"> <button class="mini">ZERAR STATS</button></form>'
 +'</div></div></body></html>';
 res.send(html);});
+app.get('/logo.svg',(req,res)=>res.type('image/svg+xml').send(LOGO));
+app.get('/manifest.json',(req,res)=>{res.type('application/json');
+res.send(JSON.stringify({name:'MoneyAI',short_name:'MoneyAI',start_url:'/',display:'standalone',background_color:'#050505',theme_color:'#00e676',
+icons:[{src:'/logo.svg',sizes:'any',type:'image/svg+xml',purpose:'any'},{src:'/logo.svg',sizes:'512x512',type:'image/svg+xml',purpose:'maskable'}]}));});
 app.post('/salvar',(req,res)=>{const b=req.body||{};
 if(cfg.pin&&b.pin!==cfg.pin){log('TENTATIVA DE SALVAR COM PIN ERRADO');return res.redirect('/');}
 cfg.apiKey=(b.apiKey||'').trim();cfg.apiSecret=(b.apiSecret||'').trim();
@@ -213,4 +223,4 @@ if(cfg.pin&&b.pin!==cfg.pin)return res.redirect('/');
 cfg.stats={w:0,l:0,pnl:0};cfg.ops=[];salvar();log('ESTATISTICAS ZERADAS');res.redirect('/');});
 app.get('/ping',(req,res)=>res.type('text/plain').send('OK'));
 setInterval(ciclo,60000);ciclo();
-app.listen(PORT,()=>console.log('MONEYAI 7.3 ONLINE NA PORTA '+PORT));
+app.listen(PORT,()=>console.log('MONEYAI 7.4 ONLINE NA PORTA '+PORT));
