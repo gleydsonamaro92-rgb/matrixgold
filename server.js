@@ -83,7 +83,7 @@ const CSS='<style>@import url("https://fonts.googleapis.com/css2?family=JetBrain
 +'.rain span{position:absolute;top:-40px;animation:rain linear infinite;will-change:transform}'
 +'.wrap{max-width:960px;margin:auto;position:relative;z-index:2}'
 +'h1{font-size:30px;letter-spacing:4px;text-align:center;margin:8px 0 2px;background:linear-gradient(90deg,#00e676,#ffd700);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:700}'
-+'.gold{color:#ffd700}.sub{text-align:center;color:#7fb894;margin-bottom:12px;font-size:11px}'
++'.gold{color:#ffd700}.sub{text-align:center;color:#7fb894;margin-bottom:12px;font-size:11px;font-family:"JetBrains Mono",monospace;color:#7fb894}'
 +'.tick{overflow:hidden;border:1px solid rgba(0,230,118,.25);background:rgba(10,15,10,.6);border-radius:10px;padding:8px 0;white-space:nowrap;margin-bottom:14px}'
 +'.tickin{display:inline-block;animation:mv 45s linear infinite;font-size:11px;letter-spacing:1px}'
 +'.tag{display:inline-block;border:1px solid rgba(0,230,118,.35);background:rgba(0,230,118,.06);border-radius:20px;padding:4px 12px;margin:2px 3px;font-size:11px}.tag b{color:#ffd700}'
@@ -97,12 +97,12 @@ const CSS='<style>@import url("https://fonts.googleapis.com/css2?family=JetBrain
 +'.chart{display:flex;height:190px;padding:24px 3px 4px;border:1px solid rgba(0,230,118,.15);border-radius:10px;background:#000;overflow:hidden}'
 +'.curv{display:flex;height:110px;align-items:flex-end;padding:4px 2px;border:1px solid rgba(0,230,118,.15);border-radius:10px;background:#000;overflow:hidden}'
 +'.term{font-size:12px;line-height:1.9}.term div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.term .t{color:#4e7a5e}'
-+.btn,button{background:linear-gradient(135deg,#00e676,#00b85e);color:#04150a;border:0;padding:12px 30px;border-radius:8px;font-weight:700;letter-spacing:2px;cursor:pointer;margin-top:10px;font-family:inherit}'
-+'button.mini{padding:6px 16px;font-size:10px;margin:6px 0 0}'
-+'.mini2{padding:5px 14px;font-size:10px;margin-top:4px}.msg{border:1px solid #ff5252;background:rgba(255,82,82,.08);color:#ff5252;padding:10px;border-radius:8px;margin-bottom:10px;font-size:12px}'
 +'a{color:#00e676}input,select{background:#0a0f0a;color:#e8f5e9;border:1px solid rgba(0,230,118,.25);border-radius:6px;padding:7px;font-family:inherit;font-size:12px}'
 +'label{display:block;margin:10px 0;font-size:12px;color:#9ab8a4}'
 +'.grid2{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}'
++'.msg{border:1px solid #ff5252;background:rgba(255,82,82,.08);color:#ff5252;padding:10px;border-radius:8px;margin-bottom:10px;font-size:12px}'
++'.mini{padding:5px 14px;font-size:10px;margin-top:4px}'
++'.btn,button{background:linear-gradient(135deg,#00e676,#00b85e);color:#04150a;border:0;padding:12px 30px;border-radius:8px;font-weight:700;letter-spacing:2px;cursor:pointer;margin-top:10px;font-family:inherit}'
 +'@media(max-width:640px){.val{width:150px;font-size:10px}.sym{width:82px}.spark{display:none}.cards{grid-template-columns:1fr 1fr}h1{font-size:22px}}</style>';
 function rainHTML(){const ch=['💵','$','🪙','$','💵','💰','$'];let h='';
 for(let i=0;i<26;i++){const c=ch[i%ch.length];
@@ -127,7 +127,7 @@ inner+='<div style="flex:1;position:relative">'
 const ult=parseFloat(c[c.length-1][4]);
 return '<div class="panel"><div class="ptitle">Gráfico '+par+' :: 48 velas '+cfg.intervalo+' :: fechamento '+ult+' :: RSI '+(rsis[par]!=null?rsis[par]:'--')+'</div><div class="chart">'+inner+'</div></div>';}
 function curvaHTML(){const ops=cfg.ops.slice(-70);
-if(ops.length<2)return '<div class="big" style="text-align:center;padding:16px;color:#7fb894">Aguardando operações para desenhar a curva...</div>';
+if(ops.length<2)return '<div style="text-align:center;padding:16px;color:#7fb894">Aguardando operações para desenhar a curva...</div>';
 let lo=Infinity,hi=-Infinity;for(const o of ops){if(o.saldo<lo)lo=o.saldo;if(o.saldo>hi)hi=o.saldo;}
 const rng=(hi-lo)||1;let h='';
 for(const o of ops){const q=(o.saldo-lo)/rng*100;const cor=o.pnl>=0?'#00e676':'#ff5252';
@@ -176,7 +176,7 @@ const st=cfg.stats;
 const html='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
 +'<title>MatrixGold 7.3</title>'+CSS+'</head><body>'+rainHTML()+'<div class="wrap">'
 +'<h1>MATRIX<span class="gold">GOLD</span></h1>'
-+'<div class="sub">v7.3 :: '+cfg.modo.toUpperCase()+' :: RSI '+cfg.rsiPeriodo+'p ('+cfg.rsiCompra+'/'+cfg.rsiNeutro+') :: velas '+cfg.intervalo+'</div>'
++'<div class="sub">v7.3 MONEY RAIN :: '+cfg.modo.toUpperCase()+' :: RSI '+cfg.rsiPeriodo+'p ('+cfg.rsiCompra+'/'+cfg.rsiNeutro+') :: velas '+cfg.intervalo+'</div>'
 +'<div class="tick"><div class="tickin">'+barra+'</div></div>'
 +(erroMsg?'<div class="msg">ERRO: '+esc(erroMsg)+'</div>':'')
 +'<div class="panel"><div class="ptitle">Status :: ciclo '+cicloHora+' :: uptime '+Math.floor((Date.now()-BOOT)/60000)+' min</div>'
