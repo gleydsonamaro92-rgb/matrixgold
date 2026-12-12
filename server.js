@@ -1,5 +1,5 @@
 // =====================================================================
-// MONEY.AI v7.8.1 :: Binance + OKX :: ARQUIVO ÚNICO :: PAINEL EMBUTIDO
+// MONEY.AI v7.9 :: Binance + OKX :: ARQUIVO ÚNICO
 // =====================================================================
 const fs=require('fs'),crypto=require('crypto'),express=require('express');
 const app=express();app.use(express.json());
@@ -119,7 +119,7 @@ app.get('/api/ip',async(r,s)=>{try{const j=await(await fetch('https://api.ipify.
 app.post('/api/config',(r,s)=>{const b=r.body||{},c=DB.config;
  if(b.corretora&&b.corretora!==c.corretora)c.corretora=b.corretora;
  ['modo','okxDemo','pares','intervalo','valor','rsiPeriodo','compra','venda','tp','sl'].forEach(k=>{if(b[k]!==undefined)c[k]=b[k];});
- if(b.keys){if(b.keys.bin)Object.assign(c.keys.bin,b.keys.bin);if(b.keys.okx)Object.assign(c.keys.okx,b.keys.okx);}
+ if(b.keys){if(b.keys.bin&&b.keys.bin.key)c.keys.bin=b.keys.bin;if(b.keys.okx&&b.keys.okx.key)c.keys.okx=b.keys.okx;}
  Object.keys(ult).forEach(k=>delete ult[k]);save();
  log('CONFIG SALVA :: '+c.corretora+' :: '+c.modo);s.json({ok:1});});
 app.post('/api/testar',(r,s)=>{s.json({ok:1});testar();});
@@ -129,57 +129,107 @@ app.get('/api/stream',(r,s)=>{s.set({'Content-Type':'text/event-stream','Cache-C
  s.write('data: '+JSON.stringify({estado:JSON.stringify(DB)})+'\n\n');
  LOGS.slice(-50).forEach(l=>s.write('data: '+JSON.stringify({log:l})+'\n\n'));
  CLI.push(s);r.on('close',()=>{const i=CLI.indexOf(s);if(i>=0)CLI.splice(i,1);});});
-const PAINEL='<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'+
-'<meta name="viewport" content="width=device-width,initial-scale=1"><title>MoneyAI</title><style>'+
-'body{font-family:system-ui;margin:0;background:#0b1220;color:#e8eefc}'+
-'.card{background:#141d33;border-radius:12px;padding:16px;margin:12px;max-width:720px}'+
-'h3{margin:4px 0 10px;font-size:15px;color:#7fd4ff}'+
-'label{display:block;font-size:12px;color:#9fb3d1;margin:8px 0 2px}'+
-'input,select{width:100%;padding:8px;border-radius:8px;border:1px solid #2a3a5f;background:#0e1626;color:#fff;box-sizing:border-box}'+
-'.row{display:flex;gap:10px}.row>div{flex:1}'+
-'button{background:#2962ff;color:#fff;border:0;border-radius:8px;padding:9px 16px;margin:10px 6px 0 0;cursor:pointer;font-weight:600}'+
-'button.g{background:#39466b}.term{background:#05080f;border-radius:8px;padding:10px;height:230px;overflow-y:auto;font:12px monospace;white-space:pre-wrap}'+
-'table{width:100%;font-size:12px;border-collapse:collapse}td,th{padding:4px 6px;border-bottom:1px solid #223}'+
-'.win{color:#4ade80}.loss{color:#f87171}#ips{color:#7fd4ff;font-family:monospace}</style></head><body>'+
-'<div class="card"><h3>MoneyAI — Config</h3><div class="row">'+
-'<div><label>Corretora</label><select id="corretora"><option value="binance">Binance</option><option value="okx">OKX</option></select></div>'+
-'<div><label>Modo</label><select id="modo"><option value="simulacao">Simulação</option><option value="real">Real</option></select></div>'+
-'<div><label>Velas</label><select id="intv"><option>1m</option><option>5m</option><option>15m</option><option>1h</option></select></div></div>'+
-'<div class="row"><div style="flex:2"><label>Pares (OKX com hífen)</label><input id="pares"></div>'+
-'<div><label>Valor/op (USDT)</label><input id="valor" type="number" step="0.01"></div></div>'+
-'<div class="row"><div><label>RSI período</label><input id="rsip" type="number"></div>'+
-'<div><label>Compra abaixo</label><input id="compra" type="number"></div>'+
-'<div><label>Venda acima</label><input id="venda" type="number"></div></div>'+
-'<div class="row"><div><label>TP %</label><input id="tp" type="number" step="0.1"></div>'+
-'<div><label>SL %</label><input id="sl" type="number" step="0.1"></div></div>'+
-'<label>Chaves (vazio = manter salvas)</label><div class="row">'+
-'<input id="bk" placeholder="Binance KEY"><input id="bs" type="password" placeholder="Binance SECRET"></div>'+
-'<div class="row" style="margin-top:6px"><input id="ok" placeholder="OKX KEY">'+
-'<input id="os" type="password" placeholder="OKX SECRET"><input id="opp" type="password" placeholder="Passphrase"></div>'+
-'<button onclick="salvar()">Salvar Config</button><button class="g" onclick="fp(\'/api/testar\')">Testar Chaves</button>'+
-'<button class="g" onclick="confirm(\'Zerar tudo?\')&&fp(\'/api/zerar\')">Zerar Dados</button></div>'+
-'<div class="card"><h3>IP de saída</h3><button class="g" onclick="ip()">Detectar IP</button> <span id="ips">—</span></div>'+
-'<div class="card"><h3>Posição / Saldo</h3><div id="resumo"></div><div id="pos"></div></div>'+
-'<div class="card"><h3>Terminal</h3><div class="term" id="term"></div></div>'+
-'<div class="card"><h3>Histórico</h3><table id="hist"></table></div><script>'+
-'const $=i=>document.getElementById(i);const fp=u=>fetch(u,{method:"POST"});'+
-'async function salvar(){const k={};if($("bk").value)k.bin={key:$("bk").value.trim(),sec:$("bs").value.trim()};'+
-'if($("ok").value||$("os").value||$("opp").value)k.okx={key:$("ok").value.trim(),sec:$("os").value.trim(),pp:$("opp").value.trim()};'+
-'await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({corretora:$("corretora").value,modo:$("modo").value,intervalo:$("intv").value,pares:$("pares").value,valor:+$("valor").value,rsiPeriodo:+$("rsip").value,compra:+$("compra").value,venda:+$("venda").value,tp:+$("tp").value,sl:+$("sl").value,keys:k})});'+
-'["bk","bs","ok","os","opp"].forEach(i=>$(i).value="");}'+
-'async function ip(){const r=await(await fetch("/api/ip")).json();$("ips").textContent=r.ip||r.erro;}'+
-'fetch("/api/estado").then(r=>r.json()).then(d=>{const c=d.config;'+
-'$("corretora").value=c.corretora;$("modo").value=c.modo;$("intv").value=c.intervalo;$("pares").value=c.pares;'+
-'$("valor").value=c.valor;$("rsip").value=c.rsiPeriodo;$("compra").value=c.compra;$("venda").value=c.venda;'+
-'$("tp").value=c.tp;$("sl").value=c.sl;});'+
-'new EventSource("/api/stream").onmessage=e=>{const m=JSON.parse(e.data);'+
-'if(m.log){const t=$("term");t.textContent+=m.log+"\\n";t.scrollTop=t.scrollHeight;}'+
-'if(m.estado){const d=JSON.parse(m.estado);'+
-'$("resumo").innerHTML="Saldo virtual: <b>"+d.sim.saldo.toFixed(2)+" USDT</b> | "+d.stats.v+"W/"+d.stats.d+"L | Líq.: "+d.stats.lq.toFixed(4);'+
-'$("pos").innerHTML=Object.keys(d.pos).map(p=>" - "+p+" @ "+d.pos[p].px.toFixed(4)).join("<br>")||"sem posição aberta";'+
-'$("hist").innerHTML="<tr><th>Par</th><th>Ent</th><th>Saí</th><th>Líq</th><th></th></tr>"+d.hist.slice(-40).reverse().map(h=>"<tr><td>"+h.par+"</td><td>"+h.ent.toFixed(4)+"</td><td>"+h.sai.toFixed(4)+"</td><td>"+h.liq+"</td><td>"+(h.res==="WIN"?"OK":"X")+"</td></tr>").join("");}};'+
-'</script></body></html>';
+const PAINEL=`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>MoneyAI</title><style>
+*{box-sizing:border-box}html,body{margin:0}
+body{font-family:'Inter',system-ui,sans-serif;background:#0b0b10;color:#f4f1ff;max-width:640px;margin:0 auto;padding:0 14px 50px}
+.hd{display:flex;justify-content:space-between;align-items:center;padding:18px 4px 6px}
+.hd h1{font-size:22px;margin:0;letter-spacing:-.5px}
+.hd h1 span{color:#0b0b10;background:linear-gradient(135deg,#a78bfa,#c4b5fd);padding:1px 7px;border-radius:8px;margin-right:6px;font-weight:800}
+.tag{font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;background:rgba(139,92,246,.18);color:#c4b5fd;border:1px solid rgba(139,92,246,.45)}
+.card{background:#141419;border:1px solid #22222b;border-radius:20px;padding:18px;margin:14px 0;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.card h3{margin:0 0 12px;font-size:13px;letter-spacing:1.5px;text-transform:uppercase;color:#a78bfa}
+.hero{position:relative;text-align:center;background:radial-gradient(110% 130% at 50% 0%,#2b1d5e 0%,#141419 60%);overflow:hidden}
+.hero .ring{width:130px;height:130px;margin:6px auto 14px;border-radius:50%;background:linear-gradient(135deg,#8b5cf6,#c4b5fd);display:flex;align-items:center;justify-content:center;font-size:52px;box-shadow:0 0 70px rgba(139,92,246,.4)}
+.hero .lbl{font-size:10px;letter-spacing:2px;color:#8e8ea6;font-weight:600}
+.hero .big{font-size:34px;font-weight:800;margin:2px 0 10px}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.chip{font-size:11px;font-weight:700;padding:5px 12px;border-radius:20px;background:#1c1c24;border:1px solid #2a2a34;color:#cbb8ff}
+.chip.win{color:#34d399;border-color:rgba(52,211,153,.35)}.chip.loss{color:#fb7185;border-color:rgba(251,113,133,.35)}
+.seg{display:flex;gap:8px;margin-bottom:12px}
+.seg button{flex:1;background:#1c1c24;border:1.5px solid #2a2a34;color:#8e8ea6;border-radius:12px;padding:9px 0;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}
+.seg button.on{background:linear-gradient(135deg,#7c3aed,#a78bfa);border-color:#a78bfa;color:#fff;box-shadow:0 4px 18px rgba(139,92,246,.35)}
+label{display:block;font-size:11px;color:#8e8ea6;font-weight:600;margin:8px 2px 4px;letter-spacing:.5px}
+input,select{width:100%;padding:10px 12px;border-radius:12px;border:1.5px solid #2a2a34;background:#0f0f14;color:#f4f1ff;font-size:14px}
+input:focus,select:focus{outline:none;border-color:#8b5cf6}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.btn{display:block;width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;background:linear-gradient(135deg,#7c3aed,#a78bfa);color:#fff;font-size:15px;font-weight:800;letter-spacing:.5px;cursor:pointer;box-shadow:0 6px 24px rgba(139,92,246,.4)}
+.btn2{background:#1c1c24;border:1.5px solid #2a2a34;color:#cbb8ff;font-weight:700}
+.term{background:#0f0f14;border:1px solid #22222b;border-radius:12px;padding:10px;height:210px;overflow-y:auto;font:11px monospace;color:#9ca8c7;white-space:pre-wrap;line-height:1.5}
+.tbl{width:100%;border-collapse:collapse;font-size:12px}
+.tbl th{color:#8e8ea6;text-align:left;font-size:10px;letter-spacing:1px;padding:6px 8px;border-bottom:1px solid #22222b}
+.tbl td{padding:8px;border-bottom:1px solid #1a1a22}
+.pillr{font-size:10px;font-weight:800;padding:3px 8px;border-radius:12px}
+.pw{color:#34d399;background:rgba(52,211,153,.12)}.pl{color:#fb7185;background:rgba(251,113,133,.12)}
+.posrow{background:#1c1c24;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:13px;display:flex;justify-content:space-between;align-items:center}
+.posrow b{color:#c4b5fd}
+.empty{color:#8e8ea6;font-size:13px;text-align:center;padding:14px 0}
+.iprow{display:flex;align-items:center;gap:10px}
+#ips{font-family:monospace;color:#c4b5fd}
+</style></head><body>
+<div class="hd"><h1><span>M</span>MoneyAI</h1><span class="tag" id="modotag">SIMULAÇÃO</span></div>
+<div class="card hero"><div class="ring">💰</div>
+<div class="lbl">SALDO VIRTUAL (USDT)</div>
+<div class="big" id="saldo">—</div>
+<div class="chips"><span class="chip" id="cV">—</span><span class="chip win" id="cW">0 WIN</span><span class="chip loss" id="cL">0 LOSS</span><span class="chip" id="cLq">Líq …</span></div></div>
+<div class="card"><h3>Configuração</h3>
+<input type="hidden" id="corretora"><input type="hidden" id="modo">
+<div class="row"><div class="seg" id="segC"><button data-v="binance">Binance</button><button data-v="okx">OKX</button></div>
+<div class="seg" id="segM"><button data-v="simulacao">Simulação</button><button data-v="real">Real</button></div></div>
+<label>Velas</label><select id="intv"><option>1m</option><option>5m</option><option>15m</option><option>1h</option></select>
+<label>Pares (OKX com hífen)</label><input id="pares">
+<div class="row"><div><label>Valor/op (USDT)</label><input id="valor" type="number" step="0.01"></div>
+<div><label>RSI período</label><input id="rsip" type="number"></div></div>
+<div class="row"><div><label>Compra abaixo</label><input id="compra" type="number"></div>
+<div><label>Venda acima</label><input id="venda" type="number"></div></div>
+<div class="row"><div><label>Alvo TP %</label><input id="tp" type="number" step="0.1"></div>
+<div><label>Stop SL %</label><input id="sl" type="number" step="0.1"></div></div>
+<button class="btn" id="bSalvar">💾 SALVAR CONFIGURAÇÃO</button>
+<div class="row"><button class="btn btn2" id="bTestar">🔑 Testar</button><button class="btn btn2" id="bZerar">🧹 Zerar</button></div>
+</div>
+<div class="card"><h3>Chaves API (vazio = manter salvas)</h3>
+<div class="row"><input id="bk" placeholder="Binance KEY"><input id="bs" type="password" placeholder="Binance SECRET"></div>
+<div class="row" style="margin-top:8px"><input id="ok" placeholder="OKX KEY"><input id="os" type="password" placeholder="OKX SECRET"><input id="opp" type="password" placeholder="Passphrase"></div>
+<div class="iprow" style="margin-top:12px"><button class="btn btn2" style="margin:0" id="bIp">🌐 IP de saída</button><span id="ips">—</span></div></div>
+<div class="card"><h3>Posições</h3><div id="pos"><div class="empty">sem posição aberta</div></div></div>
+<div class="card"><h3>Terminal</h3><div class="term" id="term"></div></div>
+<div class="card"><h3>Histórico</h3><table class="tbl" id="hist"></table></div>
+<script>
+const $=i=>document.getElementById(i);
+const fpost=u=>fetch(u,{method:'POST'});
+document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{
+  const seg=b.parentElement;seg.querySelectorAll('button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');$(seg.id==='segC'?'corretora':'modo').value=b.dataset.v;});
+$('bSalvar').onclick=async()=>{const k={};
+ if($('bk').value)k.bin={key:$('bk').value.trim(),sec:$('bs').value.trim()};
+ if($('ok').value||$('os').value||$('opp').value)k.okx={key:$('ok').value.trim(),sec:$('os').value.trim(),pp:$('opp').value.trim()};
+ await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({corretora:$('corretora').value,modo:$('modo').value,intervalo:$('intv').value,
+  pares:$('pares').value,valor:+$('valor').value,rsiPeriodo:+$('rsip').value,compra:+$('compra').value,
+  venda:+$('venda').value,tp:+$('tp').value,sl:+$('sl').value,keys:k})});
+ ['bk','bs','ok','os','opp'].forEach(i=>$(i).value='');};
+$('bTestar').onclick=()=>fpost('/api/testar');
+$('bZerar').onclick=()=>{if(confirm('Zerar tudo?'))fpost('/api/zerar');};
+$('bIp').onclick=async()=>{const r=await(await fetch('/api/ip')).json();$('ips').textContent=r.ip||r.erro;};
+fetch('/api/estado').then(r=>r.json()).then(d=>{const c=d.config;
+ $('corretora').value=c.corretora;$('modo').value=c.modo;$('intv').value=c.intervalo;$('pares').value=c.pares;
+ $('valor').value=c.valor;$('rsip').value=c.rsiPeriodo;$('compra').value=c.compra;$('venda').value=c.venda;
+ $('tp').value=c.tp;$('sl').value=c.sl;
+ document.querySelectorAll('#segC button').forEach(b=>b.classList.toggle('on',b.dataset.v===c.corretora));
+ document.querySelectorAll('#segM button').forEach(b=>b.classList.toggle('on',b.dataset.v===c.modo));});
+new EventSource('/api/stream').onmessage=e=>{const m=JSON.parse(e.data);
+ if(m.log){const t=$('term');t.textContent+=m.log+'\n';t.scrollTop=t.scrollHeight;}
+ if(m.estado){const d=JSON.parse(m.estado);
+  $('saldo').textContent=d.sim.saldo.toFixed(2)+' USDT';
+  $('modotag').textContent=d.config.modo==='real'?'REAL ⚠':'SIMULAÇÃO';
+  $('cW').textContent=d.stats.v+' WIN';$('cL').textContent=d.stats.d+' LOSS';
+  $('cLq').textContent='Líq '+d.stats.lq.toFixed(4);$('cV').textContent=d.config.corretora.toUpperCase();
+  const pk=Object.keys(d.pos);
+  $('pos').innerHTML=pk.length?pk.map(p=>'<div class="posrow"><span>'+p+'</span><b>@ '+d.pos[p].px.toFixed(4)+'</b></div>').join(''):'<div class="empty">sem posição aberta</div>';
+  $('hist').innerHTML='<tr><th>PAR</th><th>ENTRADA</th><th>SAÍDA</th><th>LÍQ</th><th></th></tr>'+
+   d.hist.slice(-30).reverse().map(h=>'<tr><td>'+h.par+'</td><td>'+h.ent.toFixed(2)+'</td><td>'+h.sai.toFixed(2)+'</td><td class="'+(h.liq>0?'pw':'pl')+'">'+h.liq+'</td><td><span class="pillr '+(h.res==='WIN'?'pw':'pl')+'">'+h.res+'</span></td></tr>').join('');}};
+</script></body></html>`;
 app.get('/',(r,s)=>s.type('html').send(PAINEL));
 const URL0=process.env.RENDER_EXTERNAL_URL;
 if(URL0)setInterval(async()=>{try{await fetch(URL0+'/ping')}catch(e){}},240000);
-app.listen(process.env.PORT||3000,()=>log('MONEY.AI no ar 🚀'));
+app.listen(process.env.PORT||3000,()=>log('MONEY.AI v7.9 no ar 🚀'));
