@@ -1,4 +1,4 @@
-// MATRIXGOLD CYBER 6.1
+// MATRIXGOLD CYBER 7.0 MORDOMO
 const express=require('express');
 const crypto=require('crypto');
 const fs=require('fs');
@@ -161,7 +161,7 @@ else{const ab=Object.keys(cfg.posicoes);if(ab.length)foco=ab[0];else if(ordem.le
 let graf='<div class="panel"><div class="term" style="color:#060">&gt; CARREGANDO GRAFICO...</div></div>';
 if(foco){try{graf=velasHTML(await klines(foco),foco);}catch(e){}}
 const stopN=Number(cfg.stopPercent)||0;
-return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="15"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MATRIXGOLD CYBER 6.1</title>'+CSS+'</head><body><div class="wrap">'
+return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="15"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MATRIXGOLD CYBER 7.0</title>'+CSS+'</head><body><div class="wrap">'
 +'<h1>MATRIXGOLD</h1><div class="sub">SISTEMA AUTONOMO DE TRADING :: RSI '+cfg.rsiPeriodo+' :: VELA '+cfg.intervalo+' :: FUSO BRASILIA</div>'
 +tick
 +(erroMsg?'<div class="msg">ERRO NO CICLO: '+esc(erroMsg)+'</div>':'')
@@ -173,6 +173,11 @@ return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refre
 +'<div class="panel"><div class="ptitle">POSICOES ATIVAS</div>'+pos+'</div>'
 +'<div class="panel"><div class="ptitle">TERMINAL DE OPERACOES</div>'+hist+'</div>'
 +'<p style="text-align:center"><a href="/config">&gt;&gt; CONFIGURACOES &lt;&lt;</a></p>'
++'<p style="text-align:center"><button onclick="falarPM(fpm)" style="padding:8px 18px;font-size:11px">TESTAR VOZ</button></p>'
++'<script>function falarPM(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="pt-BR";u.rate=1;u.pitch=0.9;u.volume=1;speechSynthesis.speak(u);}catch(e){}}'
++'var fpm="Ola senhor Gleydson. Sistema Matrix Gold a sua disposicao. Ate agora: '+st.w+' vitorias e '+st.l+' derrotas. Lucro total de '+Number(st.pnl).toFixed(4)+' dolares.";'
++'if(!sessionStorage.getItem("mgvoz")){sessionStorage.setItem("mgvoz","1");document.addEventListener("click",function(){falarPM(fpm);},{once:true});}'
++'</script>'
 +'</div></body></html>';}
 function formCfg(msg){const ms=msg?'<div class="'+(String(msg).indexOf('Salvo')===0?'msg msgok':'msg')+'">'+esc(msg)+'</div>':'';
 return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CONFIG</title>'+CSS+'</head><body><div class="wrap"><h1>CONFIGURACOES</h1>'+ms
@@ -221,4 +226,4 @@ salvar();log('Config salvas. Modo '+cfg.modo+' :: '+pares.length+' moedas :: Vel
 volta('Salvo com sucesso');});
 setInterval(ciclo,60000);
 setTimeout(ciclo,3000);
-app.listen(PORT,function(){console.log('MatrixGold Cyber 6.1 rodando na porta '+PORT);});
+app.listen(PORT,function(){console.log('MatrixGold Cyber 7.0 Mordomo rodando na porta '+PORT);});
