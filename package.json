@@ -1,6 +1,6 @@
 {
   "name": "moneyai",
-  "version": "7.8.1",
+  "version": "7.9.0",
   "main": "server.js",
   "engines": { "node": ">=18" },
   "scripts": { "start": "node server.js" },
