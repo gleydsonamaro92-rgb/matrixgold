@@ -1,4 +1,4 @@
-// MONEYAI 7.7 MULTI-EXCHANGE (BINANCE + OKX) + DETECTOR DE IP
+// MONEYAI 7.8 MULTI-EXCHANGE + TESTAR CHAVES + TAXA REAL NA SIMULACAO
 const express=require('express');
 const crypto=require('crypto');
 const fs=require('fs');
@@ -9,15 +9,19 @@ app.use(express.urlencoded({extended:true}));
 const PORT=process.env.PORT||3000;
 const HOST='https://api.binance.com';
 const OKX='https://www.okx.com';
+const TAXA=0.001; // 0,1% por perna -> 0,2% ida e volta
 const DIR=__dirname+'/data';
 if(!fs.existsSync(DIR))fs.mkdirSync(DIR);
 const ARQ=DIR+'/config.json';
-const BASE={corretora:'binance',apiKey:'',apiSecret:'',okxKey:'',okxSecret:'',okxPass:'',okxDemo:true,pin:'',modo:'simulacao',melhor:true,intervalo:'1m',pares:['BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT','XRPUSDT','ADAUSDT','DOGEUSDT','LINKUSDT','AVAXUSDT','LTCUSDT'],rsiPeriodo:14,rsiCompra:30,rsiVenda:70,rsiNeutro:50,valorOperacao:1,saldoSim:100,stopPercent:3,posicoes:{},mg:{},stats:{w:0,l:0,pnl:0},hist:[],ops:[]};
+const BASE={corretora:'binance',apiKey:'',apiSecret:'',okxKey:'',okxSecret:'',okxPass:'',okxDemo:true,pin:'',modo:'simulacao',melhor:true,intervalo:'1m',pares:['BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT','XRPUSDT','ADAUSDT','DOGEUSDT','LINKUSDT','AVAXUSDT','LTCUSDT'],rsiPeriodo:14,rsiCompra:30,rsiVenda:70,rsiNeutro:50,valorOperacao:1,saldoSim:100,stopPercent:3,posicoes:{},mg:{},stats:{w:0,l:0,pnl:0},hist:[],ops:[],v78:0};
 let cfg;
 try{cfg=JSON.parse(fs.readFileSync(ARQ,'utf8'));}catch(e){cfg={};}
 for(const k in BASE)if(cfg[k]===undefined)cfg[k]=JSON.parse(JSON.stringify(BASE[k]));
 if(!cfg.pares.length)cfg.pares=BASE.pares;
 if(!cfg.ops)cfg.ops=[];
+if(!cfg.v78){cfg.v78=1;cfg.hist.unshift({t:Date.now(),txt:'MONEYAI 7.8 :: simulacao agora desconta taxa de 0,2% por operacao'});salvar();}
+function salvar(){try{fs.writeFileSync(ARQ,JSON.stringify(cfg));}catch(e){}}
+salvar();
 const BOOT=Date.now();
 // ---------- DETECTOR DE IP DE SAIDA ----------
 let IPSA={};
@@ -26,14 +30,14 @@ async function pegaIP(){for(let i=0;i<3;i++){try{const j=await(await fetch('http
 pegaIP();setInterval(pegaIP,300000);
 // --------------------------------------------
 const TZ={timeZone:'America/Sao_Paulo'};
-function salvar(){try{fs.writeFileSync(ARQ,JSON.stringify(cfg));}catch(e){}}
 function log(txt){cfg.hist.unshift({t:Date.now(),txt:String(txt).slice(0,140)});if(cfg.hist.length>80)cfg.hist.pop();salvar();console.log(txt);}
-async function get(url,met,heads){const r=await fetch(url,{method:met||'GET',headers:heads||{}});const tx=await r.text();let j;try{j=JSON.parse(tx);}catch(e){throw new Error('resposta invalida');}if(!r.ok)throw new Error('Erro HTTP '+r.status);return j;}
+async function get(url,met,heads){const r=await fetch(url,{method:met||'GET',headers:heads||{}});const tx=await r.text();let j;try{j=JSON.parse(tx);}catch(e){throw new Error('resposta invalida');}if(!r.ok){let m=tx;try{const e2=JSON.parse(tx);m=(e2.msg)||(e2.error&&e2.error.message)||tx;}catch(e){}throw new Error('HTTP '+r.status+' :: '+String(m).slice(0,110));}return j;}
 async function api(met,cam,params){params=params||{};params.timestamp=Date.now();params.recvWindow=20000;const q=new URLSearchParams(params).toString();const sg=crypto.createHmac('sha256',cfg.apiSecret).update(q).digest('hex');return get(HOST+cam+'?'+q+'&signature='+sg,met,{'X-MBX-APIKEY':cfg.apiKey});}
 function okxInst(s){return s.replace('USDT','-USDT');}
 function okxHeaders(met,path,body){const ts=new Date().toISOString();const sg=crypto.createHmac('sha256',cfg.okxSecret).update(ts+met+path+(body||'')).digest('base64');const h={'OK-ACCESS-KEY':cfg.okxKey,'OK-ACCESS-SIGN':sg,'OK-ACCESS-TIMESTAMP':ts,'OK-ACCESS-PASSPHRASE':cfg.okxPass,'Content-Type':'application/json'};if(cfg.okxDemo)h['x-simulated-trading']='1';return h;}
 async function okxReq(met,path,body){const b=body?JSON.stringify(body):'';const r=await fetch(OKX+path,{method:met,headers:okxHeaders(met,path,b),body:b||undefined});const j=await r.json();if(j.code!=='0')throw new Error('OKX: '+(j.msg||(j.data&&j.data[0]&&j.data[0].sMsg)||j.code));return j.data;}
 const sleep=ms=>new Promise(ok=>setTimeout(ok,ms));
+function prTimeout(ms,msg){return new Promise(function(_,rej){setTimeout(function(){rej(new Error(msg));},ms);});}
 async function okxOrdemPub(body){const o=await okxReq('POST','/api/v5/trade/order',body);const ordId=o[0].ordId;let d=null;for(let i=0;i<12;i++){await sleep(400);const t=await okxReq('GET','/api/v5/trade/order?instId='+body.instId+'&ordId='+ordId);if(t[0]&&t[0].state==='filled'){d=t[0];break;}if(t[0]&&(t[0].state==='canceled'))throw new Error('ordem cancelada');}if(!d)throw new Error('ordem sem confirmacao');return d;}
 function calcRSI(c,p){if(!c||c.length<p+1)return null;let g=0,l=0;for(let i=1;i<=p;i++){const d=c[i]-c[i-1];if(d>=0)g+=d;else l-=d;}let ag=g/p,al=l/p;for(let i=p+1;i<c.length;i++){const d=c[i]-c[i-1];ag=(ag*(p-1)+(d>0?d:0))/p;al=(al*(p-1)+(d<0?-d:0))/p;}if(al===0)return 100;return 100-100/(1+ag/al);}
 function mgGet(s){if(!cfg.mg[s])cfg.mg[s]={esc:false};return cfg.mg[s];}
@@ -47,14 +51,14 @@ else{if(val<10){log('Valor '+val+' abaixo do minimo de 10 USDT. Pulando '+s);ret
 const o=await api('POST','/api/v3/order',{symbol:s,side:'BUY',type:'MARKET',quoteOrderQty:val});
 const q=parseFloat(o.executedQty);const tot=parseFloat(o.cummulativeQuoteQty);if(!q||!tot)throw new Error('ordem sem execucao');cfg.posicoes[s]={qty:q,preco:tot/q,valor:tot,esc:m.esc};}}
 else{if(cfg.saldoSim<val){log('Saldo insuficiente para '+s);return;}
-cfg.saldoSim=cfg.saldoSim-val;cfg.posicoes[s]={qty:val/preco,preco:preco,valor:val,esc:m.esc};}
+cfg.saldoSim=cfg.saldoSim-val;cfg.posicoes[s]={qty:(val*(1-TAXA))/preco,preco:preco,valor:val,esc:m.esc};}
 salvar();log('ENTRADA '+s+' de '+val.toFixed(2)+' @ '+cfg.posicoes[s].preco.toFixed(4)+(m.esc?' [RECUPERACAO]':''));}
 async function fechar(s,preco){const p=cfg.posicoes[s];if(!p)return;const eraEsc=!!p.esc;let pnl=0;
 if(cfg.modo==='real'){
 if(cfg.corretora==='okx'){const inf=await get(OKX+'/api/v5/public/instruments?instType=SPOT&instId='+okxInst(s));const st=inf.data[0].lotSz;const sv=parseFloat(st);const cs=(String(st).split('.')[1]||'').length;const q=parseFloat((Math.floor(p.qty/sv)*sv).toFixed(cs));if(q<sv){delete cfg.posicoes[s];salvar();log('Quantidade muito baixa em '+s);return;}
 const d=await okxOrdemPub({instId:okxInst(s),tdMode:'cash',side:'sell',ordType:'market',sz:String(q),tgtCcy:'base_ccy'});const avg=Number(d.avgPx);pnl=avg*q*0.999-Number(p.valor);}
 else{const inf=await get(HOST+'/api/v3/exchangeInfo?symbol='+s);let step='1';for(const f of inf.symbols[0].filters)if(f.filterType==='LOT_SIZE')step=f.stepSize;const sv=parseFloat(step);const cs=(String(step).split('.')[1]||'').length;const q=parseFloat((Math.floor(p.qty/sv)*sv).toFixed(cs));if(q<sv){delete cfg.posicoes[s];salvar();log('Quantidade muito baixa em '+s);return;}const o=await api('POST','/api/v3/order',{symbol:s,side:'SELL',type:'MARKET',quantity:q});pnl=parseFloat(o.cummulativeQuoteQty)-Number(p.valor);}}
-else{const rec=p.qty*preco;cfg.saldoSim=cfg.saldoSim+rec;pnl=rec-Number(p.valor);}
+else{const rec=p.qty*preco*(1-TAXA);cfg.saldoSim=cfg.saldoSim+rec;pnl=rec-Number(p.valor);}
 delete cfg.posicoes[s];
 if(pnl>=0)cfg.stats.w++;else cfg.stats.l++;
 cfg.stats.pnl=(Number(cfg.stats.pnl)||0)+pnl;
@@ -71,7 +75,7 @@ const T24={};
 async function tickers(){const n=Date.now();if(T24.d&&n-T24.t<60000&&T24.c===cfg.corretora)return T24.d;let m={};
 if(cfg.corretora==='okx'){const j=await get(OKX+'/api/v5/market/tickers?instType=SPOT');for(const t of j.data){if(t.instId&&t.instId.endsWith('-USDT')){const last=parseFloat(t.last);const op=parseFloat(t.open24h);m[t.instId.replace('-USDT','USDT')]={p:last,c:((last-op)/op)*100};}}
 if(cfg.pares.length){const novo={};for(const s of cfg.pares)if(m[s])novo[s]=m[s];m=novo;}}
-else{const u=HOST+'/api/v3/ticker/24hr?symbols='+encodeURIComponent(JSON.stringify(cfg.pares));const d=await get(u);for(const t of d)m[t.symbol]={p:parseFloat(t.lastPrice),c:parseFloat(t.priceChangePercent)};}
+else{const u=HOST+'/api/ticker/24hr?symbols='+encodeURIComponent(JSON.stringify(cfg.pares));const d=await get(u);for(const t of d)m[t.symbol]={p:parseFloat(t.lastPrice),c:parseFloat(t.priceChangePercent)};}
 T24.d=m;T24.t=n;T24.c=cfg.corretora;return m;}
 let rodando=false,erroMsg=null,cicloHora='--',rsis={},sparks={},tk={};
 async function ciclo(){if(rodando)return;rodando=true;
@@ -134,7 +138,7 @@ const CSS='<style>@import url("https://fonts.googleapis.com/css2?family=JetBrain
 +'label{display:block;margin:10px 0;font-size:12px;color:#9ab8a4}'
 +'.grid2{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}'
 +'.msg{border:1px solid #ff5252;background:rgba(255,82,82,.08);color:#ff5252;padding:10px;border-radius:8px;margin-bottom:10px;font-size:12px}'
-+'.mini{padding:5px 14px;font-size:10px;margin-top:4px}'
++'.mini{padding:5px 14px;font-size:10px;margin-top:4px;opacity:.9}'
 +'button{background:linear-gradient(135deg,#00e676,#00b85e);color:#04150a;border:0;padding:12px 30px;border-radius:8px;font-weight:700;letter-spacing:2px;cursor:pointer;margin-top:10px;font-family:inherit}'
 +'@media(max-width:640px){.val{width:150px;font-size:10px}.sym{width:82px}.spark{display:none}.cards{grid-template-columns:1fr 1fr}h1{font-size:22px}}</style>';
 function rainHTML(){const ch=['💵','$','🪙','$','💵','💰','$'];let h='';
@@ -195,8 +199,8 @@ return '<div class="grid2">'
 +'<label>OKX Secret: <input name="okxSecret" type="password" value="'+esc(cfg.okxSecret)+'"></label>'
 +'<label>OKX Passphrase: <input name="okxPass" type="password" value="'+esc(cfg.okxPass)+'"></label>'
 +'<label>Pares: <input name="pares" style="width:100%" value="'+esc(cfg.pares.join(','))+'"></label></div>'
-+'<button>SALVAR CONFIG</button></form>';}
-
++'<button>SALVAR CONFIG</button> <button class="mini" formaction="/testar">TESTAR CHAVES</button></form>'
++'<form method="POST" action="/reset" onsubmit="return confirm(\'Zerar estatísticas?\')" style="display:flex;gap:6px;margin-top:2px"><input name="pin" type="password" placeholder="PIN p/ zerar"> <button class="mini">ZERAR STATS</button></form>';}
 app.get('/',async(req,res)=>{
 try{tk=await tickers();}catch(e){}
 const g=String(req.query.g||'').toUpperCase();let par='';
@@ -212,8 +216,9 @@ if(!ks.length)posHTML='<div style="text-align:center;color:#4e7a5e;padding:8px">
 else for(const s of ks){const p=cfg.posicoes[s];posHTML+='<div class="row"><span class="sym">'+s+'</span><div class="val">'+Number(p.qty).toFixed(6)+' @ '+Number(p.preco).toFixed(4)+(p.esc?' <b style="color:#ffd700">[RECUPERAÇÃO x2]</b>':'')+'</div></div>';}
 let termHTML='';for(const h of cfg.hist)termHTML+='<div><span class="t">'+fmtHora(h.t)+'</span> '+esc(h.txt)+'</div>';
 const st=cfg.stats;
+const taxInfo=cfg.modo==='simulacao'?' :: taxa 0,2%':'';
 const html='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-+'<title>MoneyAI 7.7</title>'
++'<title>MoneyAI 7.8</title>'
 +'<link rel="manifest" href="/manifest.json">'
 +'<link rel="icon" type="image/png" href="/logo.png">'
 +'<link rel="apple-touch-icon" href="/logo.png">'
@@ -222,10 +227,10 @@ const html='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewpor
 +'<meta name="apple-mobile-web-app-title" content="MoneyAI">'
 +CSS+'</head><body>'+rainHTML()+'<div class="wrap">'
 +'<h1>MONEY<span class="gold">AI</span></h1>'
-+'<div class="sub">MONEYAI v7.7 :: '+cfg.corretora.toUpperCase()+(cfg.corretora==='okx'?(cfg.okxDemo?' DEMO':''):'')+' :: '+cfg.modo.toUpperCase()+' :: RSI '+cfg.rsiPeriodo+'p ('+cfg.rsiCompra+'/'+cfg.rsiNeutro+') :: velas '+cfg.intervalo+'</div>'
++'<div class="sub">MONEYAI v7.8 :: '+cfg.corretora.toUpperCase()+(cfg.corretora==='okx'?(cfg.okxDemo?' DEMO':''):'')+' :: '+cfg.modo.toUpperCase()+' :: RSI '+cfg.rsiPeriodo+'p ('+cfg.rsiCompra+'/'+cfg.rsiNeutro+') :: velas '+cfg.intervalo+'</div>'
 +'<div class="tick"><div class="tickin">'+barra+'</div></div>'
 +(erroMsg?'<div class="msg">ERRO: '+esc(erroMsg)+'</div>':'')
-+'<div class="panel"><div class="ptitle">Status :: ciclo '+cicloHora+' :: uptime '+Math.floor((Date.now()-BOOT)/60000)+' min :: IP saída '+listaIPs()+'</div>'
++'<div class="panel"><div class="ptitle">Status :: ciclo '+cicloHora+' :: uptime '+Math.floor((Date.now()-BOOT)/60000)+' min :: IP saída '+listaIPs()+taxInfo+'</div>'
 +'<div class="cards">'
 +'<div class="kpi"><span class="k">SALDO</span><b>'+saldo+'</b></div>'
 +'<div class="kpi"><span class="k">WIN / LOSS</span><b>'+st.w+' / '+st.l+'</b></div>'
@@ -236,19 +241,9 @@ const html='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewpor
 +(k?velasHTML(k,par):'')
 +'<div class="panel"><div class="ptitle">Curva de capital ('+cfg.ops.length+' ops)</div>'+curvaHTML()+'</div>'
 +'<div class="panel"><div class="ptitle">Terminal</div><div class="term">'+(termHTML||'Aguardando...')+'</div></div>'
-+'<div class="panel"><div class="ptitle">Configuração</div>'
-+'<form method="POST" action="/salvar">'+adminHTML()
-+'<form method="POST" action="/reset" onsubmit="return confirm(\'Zerar estatísticas?\')"><input name="pin" type="password" placeholder="PIN"> <button class="mini">ZERAR STATS</button></form>'
-+'</div></div></body></html>';
++'<div class="panel"><div class="ptitle">Configuração</div><form method="POST" action="/salvar">'+adminHTML()+'</div></div></body></html>';
 res.send(html);});
-
-app.get('/logo.png',(req,res)=>{res.set('Cache-Control','no-store');res.type('image/png');res.send(LOGOPNG);});
-app.get('/manifest.json',(req,res)=>{res.type('application/json');
-res.send(JSON.stringify({name:'MoneyAI',short_name:'MoneyAI',start_url:'/',display:'standalone',background_color:'#050505',theme_color:'#00e676',
-icons:[{src:'/logo.png',sizes:'180x180',type:'image/png',purpose:'any'},{src:'/logo.png',sizes:'180x180',type:'image/png',purpose:'maskable'}]}));});
-
-app.post('/salvar',(req,res)=>{const b=req.body||{};
-if(cfg.pin&&b.pin!==cfg.pin){log('TENTATIVA DE SALVAR COM PIN ERRADO');return res.redirect('/');}
+function aplicaConfig(b){
 const novaCorretora=b.corretora==='okx'?'okx':'binance';
 if(novaCorretora!==cfg.corretora){cfg.corretora=novaCorretora;if(Object.keys(cfg.posicoes).length){log('CORRETORA ALTERADA :: posicoes antigas descartadas (verifique manualmente)');cfg.posicoes={};}log('CORRETORA ALTERADA :: '+cfg.corretora.toUpperCase());}
 cfg.okxDemo=b.okxDemo!=='false';
@@ -263,12 +258,34 @@ if(pares.length)cfg.pares=pares;
 cfg.rsiPeriodo=+b.rsiPeriodo||14;cfg.rsiCompra=+b.rsiCompra||30;cfg.rsiVenda=+b.rsiVenda||70;cfg.rsiNeutro=+b.rsiNeutro||50;
 cfg.valorOperacao=Math.max(+b.valorOperacao||1,1);
 cfg.saldoSim=+b.saldoSim||100;cfg.stopPercent=Math.max(+b.stopPercent||0,0);
-salvar();log('CONFIG SALVA :: '+cfg.corretora.toUpperCase()+' :: '+cfg.modo);res.redirect('/');});
-
+salvar();}
+app.post('/salvar',(req,res)=>{const b=req.body||{};
+if(cfg.pin&&b.pin!==cfg.pin){log('TENTATIVA DE SALVAR COM PIN ERRADO');return res.redirect('/');}
+aplicaConfig(b);log('CONFIG SALVA :: '+cfg.corretora.toUpperCase()+' :: '+cfg.modo);res.redirect('/');});
+app.post('/testar',async(req,res)=>{const b=req.body||{};
+if(cfg.pin&&(b.pin||'')!==cfg.pin){log('TESTE :: PIN ERRADO');return res.redirect('/');}
+aplicaConfig(b);
+let msg,ok=true;
+try{
+if(cfg.corretora==='okx'){
+if(!(cfg.okxKey&&cfg.okxSecret&&cfg.okxPass))throw new Error('preencha OKX key, secret e passphrase no painel');
+const d=await Promise.race([okxReq('GET','/api/v5/account/balance'),prTimeout(12000,'tempo esgotado contatando OKX')]);
+let usdt=null;if(d&&d[0]&&d[0].details)for(const det of d[0].details)if(det.ccy==='USDT')usdt=Number(det.availBal||det.bal||0);
+msg='CREDENCIAIS OKX OK ✅'+(cfg.okxDemo?' (DEMO)':'')+(usdt!=null?' :: saldo USDT '+usdt.toFixed(2):'');
+}else{
+if(!(cfg.apiKey&&cfg.apiSecret))throw new Error('preencha API key e secret da Binance no painel');
+const d=await Promise.race([api('GET','/api/v3/account'),prTimeout(12000,'tempo esgotado contatando Binance')]);
+let usdt=null;if(d&&d.balances)for(const bl of d.balances)if(bl.asset==='USDT')usdt=parseFloat(bl.free);
+msg='CREDENCIAIS BINANCE OK ✅'+(usdt!=null?' :: saldo USDT '+usdt.toFixed(2):'');
+}}catch(e){ok=false;msg='TESTE CHAVES ⚠ '+String((e&&e.message)||e);}
+log(msg);res.redirect('/');});
+app.get('/logo.png',(req,res)=>{res.set('Cache-Control','no-store');res.type('image/png');res.send(LOGOPNG);});
+app.get('/manifest.json',(req,res)=>{res.type('application/json');
+res.send(JSON.stringify({name:'MoneyAI',short_name:'MoneyAI',start_url:'/',display:'standalone',background_color:'#050505',theme_color:'#00e676',
+icons:[{src:'/logo.png',sizes:'180x180',type:'image/png',purpose:'any'},{src:'/logo.png',sizes:'180x180',type:'image/png',purpose:'maskable'}]}));});
 app.post('/reset',(req,res)=>{const b=req.body||{};
 if(cfg.pin&&b.pin!==cfg.pin)return res.redirect('/');
 cfg.stats={w:0,l:0,pnl:0};cfg.ops=[];salvar();log('ESTATISTICAS ZERADAS');res.redirect('/');});
-
 app.get('/ping',(req,res)=>res.type('text/plain').send('OK'));
 setInterval(ciclo,60000);ciclo();
-app.listen(PORT,()=>console.log('MONEYAI 7.7 MULTI NA PORTA '+PORT));
+app.listen(PORT,()=>console.log('MONEYAI 7.8 MULTI NA PORTA '+PORT));
