@@ -1,6 +1,6 @@
 // =====================================================================
-// MONEY.AI v8.5 "ARENA" — ARQUIVO ÚNICO COMPLETO
-// Radar automático (alta/queda/volume) · RSI · OKX + Binance
+// MONEY.AI v8.6 "ARENA" — ARQUIVO ÚNICO COMPLETO
+// Radar automático · RSI · OKX + Binance · Sincronia de relógio OKX
 // =====================================================================
 const fs=require('fs'),crypto=require('crypto'),express=require('express');
 const app=express();app.use(express.json());
@@ -34,6 +34,15 @@ function estadoLive(){const c=DB.config;return{config:{corretora:c.corretora,mod
  painel:{total:LISTA.length,top:TOP}};}
 const push=()=>CLI.forEach(c=>c.write('data: '+JSON.stringify({estado:JSON.stringify(estadoLive())})+'\n\n'));
 
+// ---------- SINCRONIA DE RELÓGIO OKX (corrige erro 50102) ----------
+let OKX_OFF=0,okxSyncT=0;
+async function syncOkx(){
+ try{const j=await(await fetch('https://www.okx.com/api/v5/public/time')).json();
+  if(j.code==='0'){OKX_OFF=+j.data[0].ts-Date.now();okxSyncT=Date.now();
+   log('⏱️ Relógio OKX sincronizado (offset '+OKX_OFF+' ms)');}
+ }catch(e){log('⚠ falha ao sincronizar relógio OKX');}}
+setInterval(()=>{if(DB.config.corretora==='okx'&&DB.config.keys.okx.key)syncOkx();},10*60*1000);
+
 // ---------- RADAR: mercado inteiro + variação 24h ----------
 async function mercado(){
  try{
@@ -52,7 +61,7 @@ async function mercado(){
    .map(x=>({par:x.symbol,var:+x.priceChangePercent,vol:+x.quoteVolume}))
    .filter(x=>x.vol>0);
  }catch(e){log('⚠ radar falhou: '+e.message);return null;}}
-async function buscarPares(){ // cache 15 min
+async function buscarPares(){
  if(LISTA.length&&Date.now()-LISTA_TS<900000)return LISTA;
  const k=DB.config;
  const man=k.pares.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean);
@@ -93,13 +102,26 @@ async function binPriv(v,path,par){par.timestamp=Date.now();par.recvWindow=10000
  +crypto.createHmac('sha256',DB.config.keys.bin.sec).update(s).digest('hex'),
  {method:v,headers:{'X-MBX-APIKEY':DB.config.keys.bin.key}})).json();
  if(j.code)throw new Error('BIN '+j.code+' '+j.msg);return j;}
-function okxHead(m,p,c){const k=DB.config.keys.okx,ts=Date.now().toString();
+
+// Timestamp ISO 8601 com o offset sincronizado com o relógio da OKX
+function okxHead(m,p,c){const k=DB.config.keys.okx;
+ const ts=new Date(Date.now()+OKX_OFF).toISOString();
  const h={'OK-ACCESS-KEY':k.key,'OK-ACCESS-TIMESTAMP':ts,'Content-Type':'application/json',
   'OK-ACCESS-SIGN':crypto.createHmac('sha256',k.sec).update(ts+m+p+(c||'')).digest('base64'),
   'OK-ACCESS-PASSPHRASE':k.pp};if(DB.config.okxDemo)h['x-simulated-trading']='1';return h;}
-async function okxPriv(m,p,c){const j=await(await fetch('https://www.okx.com'+p,
- {method:m,headers:okxHead(m,p,c),body:c||undefined})).json();
- if(j.code!=='0')throw new Error('OKX '+j.code+' '+j.msg);return j.data;}
+async function okxPriv(m,p,c){
+ for(let i=0;i<3;i++){
+  let j;try{j=await(await fetch('https://www.okx.com'+p,
+   {method:m,headers:okxHead(m,p,c),body:c||undefined})).json();}
+  catch(e){throw new Error('OKX rede: '+e.message);}
+  if(j.code==='0')return j.data;
+  if(j.code==='50102'||j.code==='50103'||j.code==='50113'){
+   log('⏱️ relógio defasado ('+j.code+') — ressincronizando com a OKX…');
+   await syncOkx();continue;} // tenta de novo com o relógio corrigido
+  throw new Error('OKX '+j.code+' '+j.msg);}
+ throw new Error('OKX 50102 persistiu após 3 sincronizações do relógio');}
+
+// ---------- ORDENS ----------
 const FILT={};
 async function lotSize(p){if(FILT[p])return FILT[p];
  const j=await(await fetch('https://api.binance.com/api/v3/exchangeInfo?symbol='+fBin(p))).json();
@@ -181,6 +203,7 @@ async function testar(){const k=DB.config;
  if(k.corretora==='okx'){
   if(!(k.keys.okx.key&&k.keys.okx.sec&&k.keys.okx.pp))
    return log('⚠ OKX: cole KEY + SECRET + PASSPHRASE');
+  if(Date.now()-okxSyncT>60000)await syncOkx();
   try{const d=await okxPriv('GET','/api/v5/account/balance',null);
    const u=(d[0].details||[]).find(x=>x.ccy==='USDT');
    log('✅ OKX OK'+(k.okxDemo?' (DEMO)':' (LIVE)')+' :: USDT '+(u?u.cashBal:'0')+' :: caçando…');push();}
@@ -345,5 +368,7 @@ app.get('/',(r,s)=>s.type('html').send(PAINEL));
 
 // ---------- START ----------
 const PORT=process.env.PORT||3000;
-app.listen(PORT,()=>{console.log('MONEY.AI v8.5 ATIVO :: porta '+PORT);
- buscarPares().then(()=>{log('🤖 Radar inicializado');push();});setTimeout(ciclo,3000);});
+app.listen(PORT,()=>{console.log('MONEY.AI v8.6 ATIVO :: porta '+PORT);
+ buscarPares().then(()=>{log('🤖 Radar inicializado');push();});
+ if(DB.config.corretora==='okx')syncOkx();
+ setTimeout(ciclo,3000);});
