@@ -1,4 +1,4 @@
-// MATRIXGOLD CYBER 7.2 CLEAN - ARQUIVO COMPLETO
+// MATRIXGOLD CYBER 7.3 MONEY RAIN
 const express=require('express');
 const crypto=require('crypto');
 const fs=require('fs');
@@ -75,35 +75,43 @@ if(livres.length){if(cfg.melhor)await abrir(livres[0].s,livres[0].p);else for(co
 cicloHora=new Date().toLocaleTimeString('pt-BR',TZ);erroMsg=null;}
 catch(e){erroMsg=String(e.message||e);}finally{rodando=false;}}
 const esc=function(x){return String(x).replace(/</g,'&lt;');};
-const CSS='<style>@keyframes bl{0%,100%{opacity:1}50%{opacity:.2}}@keyframes glow{0%,100%{box-shadow:0 0 4px #0f0}50%{box-shadow:0 0 14px #0f0}}@keyframes mv{from{transform:translateX(0)}to{transform:translateX(-50%)}}'
-+'*{box-sizing:border-box}body{font-family:"Courier New",monospace;background:#000;color:#0f0;padding:12px;margin:0;font-size:13px}'
-+'body:after{content:"";position:fixed;top:0;left:0;right:0;bottom:0;background:repeating-linear-gradient(0deg,transparent 0 2px,rgba(0,255,0,.05) 2px 4px);pointer-events:none;z-index:9}'
-+'.wrap{max-width:900px;margin:auto;position:relative;z-index:2}'
-+'h1{font-size:24px;letter-spacing:6px;text-align:center;margin:6px 0 2px;text-shadow:0 0 10px #0f0,0 0 40px #050}'
-+'.sub{text-align:center;letter-spacing:2px;color:#090;margin-bottom:10px;font-size:11px}'
-+'.tick{overflow:hidden;border:1px solid #060;background:#010;padding:7px 0;white-space:nowrap;margin-bottom:10px}'
-+'.tickin{display:inline-block;animation:mv 45s linear infinite;font-size:12px;letter-spacing:1px}'
-+'.tag{display:inline-block;border:1px solid #0f0;padding:4px 10px;margin:3px;font-size:11px}.tag b{color:#ff0}'
-+'.panel{border:1px solid #0f0;background:#010601;animation:glow 3s infinite;padding:10px;margin-bottom:12px}'
-+'.ptitle{border-bottom:1px dashed #060;padding-bottom:6px;margin-bottom:8px;letter-spacing:3px;font-size:12px}'
-+'.row{display:flex;align-items:center;gap:8px;margin:7px 0}.sym{width:105px;font-weight:bold;color:#0f0;text-decoration:none}.val{width:255px;font-size:11px}'
-+'.bar{flex:1;height:13px;border:1px solid #060;background:#020a02}.fill{height:100%}'
+const CSS='<style>@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap");'
++'@keyframes rain{to{transform:translateY(110vh) rotate(320deg)}}'
++'@keyframes mv{from{transform:translateX(0)}to{transform:translateX(-50%)}}'
++'*{box-sizing:border-box}body{margin:0;padding:14px;background:#050505;color:#e8f5e9;font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-size:13px;background-image:radial-gradient(70% 40% at 50% 0%,#0a2415 0%,#050505 65%)}'
++'.rain{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}'
++'.rain span{position:absolute;top:-40px;animation:rain linear infinite;will-change:transform}'
++'.wrap{max-width:960px;margin:auto;position:relative;z-index:2}'
++'h1{font-size:30px;letter-spacing:4px;text-align:center;margin:8px 0 2px;background:linear-gradient(90deg,#00e676,#ffd700);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:700}'
++'.gold{color:#ffd700}.sub{text-align:center;color:#7fb894;margin-bottom:12px;font-size:11px}'
++'.tick{overflow:hidden;border:1px solid rgba(0,230,118,.25);background:rgba(10,15,10,.6);border-radius:10px;padding:8px 0;white-space:nowrap;margin-bottom:14px}'
++'.tickin{display:inline-block;animation:mv 45s linear infinite;font-size:11px;letter-spacing:1px}'
++'.tag{display:inline-block;border:1px solid rgba(0,230,118,.35);background:rgba(0,230,118,.06);border-radius:20px;padding:4px 12px;margin:2px 3px;font-size:11px}.tag b{color:#ffd700}'
++'.panel{border:1px solid rgba(0,230,118,.22);background:rgba(8,12,8,.78);border-radius:14px;padding:14px 16px;margin-bottom:14px;backdrop-filter:blur(8px);box-shadow:0 8px 30px rgba(0,0,0,.45)}'
++'.ptitle{border-bottom:1px solid rgba(0,230,118,.15);padding-bottom:8px;margin-bottom:10px;letter-spacing:2px;font-size:11px;text-transform:uppercase;color:#00e676}'
++'.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}'
++'.kpi{background:rgba(0,230,118,.07);border:1px solid rgba(0,230,118,.18);border-radius:10px;padding:10px;text-align:center}.kpi .k{display:block;font-size:9px;letter-spacing:1px;color:#7fb894;margin-bottom:4px}'
++'.row{display:flex;align-items:center;gap:10px;margin:8px 0}.sym{width:100px;font-weight:700;color:#00e676;text-decoration:none}.val{width:250px;font-size:11px;color:#9ab8a4}'
++'.bar{flex:1;height:8px;border-radius:6px;background:#0c0f0c;overflow:hidden}.fill{height:100%;border-radius:6px;transition:width .6s}'
 +'.spark{width:70px;height:22px;display:flex;align-items:flex-end;gap:1px;flex:none}'
-+'.term{font-size:12px;line-height:1.8}.term div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.term .t{color:#070}'
-+'a{color:#0ff}input,select{background:#010;color:#0f0;border:1px solid #060;padding:6px;font-family:monospace;font-size:12px}'
-+'label{display:block;margin:10px 0;font-size:12px}'
-+'button{background:#0f0;color:#000;border:0;padding:12px 30px;font-weight:bold;letter-spacing:3px;cursor:pointer;margin-top:8px;font-family:monospace}'
-+'.mini{padding:5px 12px;font-size:10px;margin-top:4px}'
-+'.msg{border:1px solid #f33;background:#100;color:#f33;padding:8px;margin-bottom:10px}'
-+'.chart{display:flex;height:190px;padding:24px 3px 4px;border:1px solid #060;background:#000;overflow:hidden}'
-+'.curv{display:flex;height:110px;align-items:flex-end;padding:4px 2px;border:1px solid #060;background:#000;overflow:hidden}'
-+'.big{text-align:center;font-size:15px;letter-spacing:2px;padding:4px 0}'
++'.chart{display:flex;height:190px;padding:24px 3px 4px;border:1px solid rgba(0,230,118,.15);border-radius:10px;background:#000;overflow:hidden}'
++'.curv{display:flex;height:110px;align-items:flex-end;padding:4px 2px;border:1px solid rgba(0,230,118,.15);border-radius:10px;background:#000;overflow:hidden}'
++'.term{font-size:12px;line-height:1.9}.term div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.term .t{color:#4e7a5e}'
++.btn,button{background:linear-gradient(135deg,#00e676,#00b85e);color:#04150a;border:0;padding:12px 30px;border-radius:8px;font-weight:700;letter-spacing:2px;cursor:pointer;margin-top:10px;font-family:inherit}'
++'button.mini{padding:6px 16px;font-size:10px;margin:6px 0 0}'
++'.mini2{padding:5px 14px;font-size:10px;margin-top:4px}.msg{border:1px solid #ff5252;background:rgba(255,82,82,.08);color:#ff5252;padding:10px;border-radius:8px;margin-bottom:10px;font-size:12px}'
++'a{color:#00e676}input,select{background:#0a0f0a;color:#e8f5e9;border:1px solid rgba(0,230,118,.25);border-radius:6px;padding:7px;font-family:inherit;font-size:12px}'
++'label{display:block;margin:10px 0;font-size:12px;color:#9ab8a4}'
 +'.grid2{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}'
-+'@media(max-width:600px){.val{width:150px;font-size:10px}.sym{width:85px}.spark{display:none}h1{font-size:18px;letter-spacing:3px}}</style>';
++'@media(max-width:640px){.val{width:150px;font-size:10px}.sym{width:82px}.spark{display:none}.cards{grid-template-columns:1fr 1fr}h1{font-size:22px}}</style>';
+function rainHTML(){const ch=['💵','$','🪙','$','💵','💰','$'];let h='';
+for(let i=0;i<26;i++){const c=ch[i%ch.length];
+h+='<span style="left:'+(Math.random()*96).toFixed(1)+'%;animation-duration:'+(7+Math.random()*9).toFixed(1)+'s;animation-delay:-'+(Math.random()*12).toFixed(1)+'s;font-size:'+(15+Math.random()*12).toFixed(0)+'px;opacity:'+(0.10+Math.random()*0.10).toFixed(2)+'">'+c+'</span>';}
+return '<div class="rain">'+h+'</div>';}
 function sparkHTML(arr){if(!arr||arr.length<2)return '';
 let lo=Infinity,hi=-Infinity;for(const v of arr){if(v<lo)lo=v;if(v>hi)hi=v;}
-const rng=(hi-lo)||1;const cor=arr[arr.length-1]>=arr[0]?'#0f0':'#f33';let h='';
-for(const v of arr){const q=(v-lo)/rng*100;h+='<div style="flex:1;background:'+cor+';opacity:.85;height:'+Math.max(q,4)+'%"></div>';}
+const rng=(hi-lo)||1;const cor=arr[arr.length-1]>=arr[0]?'#00e676':'#ff5252';let h='';
+for(const v of arr){const q=(v-lo)/rng*100;h+='<div style="flex:1;background:'+cor+';opacity:.75;height:'+Math.max(q,4)+'%;border-radius:1px"></div>';}
 return '<div class="spark">'+h+'</div>';}
 function velasHTML(k,par){const c=k.slice(-48);let lo=Infinity,hi=-Infinity;
 for(const x of c){const l=parseFloat(x[3]),h=parseFloat(x[2]);if(l<lo)lo=l;if(h>hi)hi=h;}
@@ -111,40 +119,40 @@ const rng=(hi-lo)||1;
 const P=function(v){const x=(v-lo)/rng*100;return x<0?0:(x>100?100:x);};
 let inner='';
 for(const x of c){const o=parseFloat(x[1]),cl=parseFloat(x[4]),h=parseFloat(x[2]),l=parseFloat(x[3]);
-const cor=cl>=o?'#0f0':'#f33';
+const cor=cl>=o?'#00e676':'#ff5252';
 const yA=P(Math.max(o,cl)),yB=P(Math.min(o,cl));
 inner+='<div style="flex:1;position:relative">'
-+'<div style="position:absolute;bottom:'+P(l)+'%;height:'+Math.max(P(h)-P(l),0.3)+'%;left:4px;width:2px;background:'+cor+'"></div>'
-+'<div style="position:absolute;bottom:'+yB+'%;height:'+Math.max(yA-yB,0.7)+'%;left:2px;width:6px;background:'+cor+'"></div></div>';}
++'<div style="position:absolute;bottom:'+P(l)+'%;height:'+Math.max(P(h)-P(l),0.3)+'%;left:4px;width:2px;background:'+cor+';border-radius:1px"></div>'
++'<div style="position:absolute;bottom:'+yB+'%;height:'+Math.max(yA-yB,0.7)+'%;left:2px;width:6px;background:'+cor+';border-radius:1px"></div></div>';}
 const ult=parseFloat(c[c.length-1][4]);
-return '<div class="panel"><div class="ptitle">GRAFICO '+par+' :: 48 VELAS '+cfg.intervalo+' :: FECHAMENTO '+ult+' :: RSI '+(rsis[par]!=null?rsis[par]:'--')+'</div><div class="chart">'+inner+'</div></div>';}
+return '<div class="panel"><div class="ptitle">Gráfico '+par+' :: 48 velas '+cfg.intervalo+' :: fechamento '+ult+' :: RSI '+(rsis[par]!=null?rsis[par]:'--')+'</div><div class="chart">'+inner+'</div></div>';}
 function curvaHTML(){const ops=cfg.ops.slice(-70);
-if(ops.length<2)return '<div class="big">AGUARDANDO OPERACOES...</div>';
+if(ops.length<2)return '<div class="big" style="text-align:center;padding:16px;color:#7fb894">Aguardando operações para desenhar a curva...</div>';
 let lo=Infinity,hi=-Infinity;for(const o of ops){if(o.saldo<lo)lo=o.saldo;if(o.saldo>hi)hi=o.saldo;}
 const rng=(hi-lo)||1;let h='';
-for(const o of ops){const q=(o.saldo-lo)/rng*100;const cor=o.pnl>=0?'#0f0':'#f33';
-h+='<div title="'+o.s+' '+(o.pnl>=0?'+':'')+o.pnl.toFixed(2)+'" style="flex:1;background:'+cor+';opacity:.8;height:'+Math.max(q,2)+'%"></div>';}
+for(const o of ops){const q=(o.saldo-lo)/rng*100;const cor=o.pnl>=0?'#00e676':'#ff5252';
+h+='<div title="'+o.s+' '+(o.pnl>=0?'+':'')+o.pnl.toFixed(2)+'" style="flex:1;background:'+cor+';opacity:.8;height:'+Math.max(q,2)+'%;border-radius:2px"></div>';}
 return '<div class="curv">'+h+'</div>';}
 function fmtHora(t){return new Date(t).toLocaleTimeString('pt-BR',TZ);}
 function sel(nm,opts,val){let h='<select name="'+nm+'">';for(const o of opts)h+='<option value="'+o+'"'+(String(val)===String(o)?' selected':'')+'>'+o+'</option>';return h+'</select>';}
 function rsiRow(s){const r=rsis[s];const t=tk[s]||{p:0,c:0};const n=Number(cfg.rsiCompra),x=Number(cfg.rsiVenda);
-const cor=r!=null?(r<=n?'#0f0':(r>=x?'#f33':'#ff0')):'#060';
-const pos=cfg.posicoes[s]?' <span style="color:#ff0">[POS]</span>':'';
+const cor=r!=null?(r<=n?'#00e676':(r>=x?'#ff5252':'#ffd700')):'#333';
+const pos=cfg.posicoes[s]?' <span style="color:#ffd700">◉</span>':'';
 return '<div class="row"><a class="sym" href="/?g='+s+'">'+s+'</a>'
-+'<div class="val">$ '+t.p.toFixed(2)+' :: '+(t.c>=0?'+'+t.c.toFixed(2):t.c.toFixed(2))+'% 24h</div>'
++'<div class="val">$ '+(t.c>=0?'▲':'▼')+' '+t.p.toFixed(2)+' :: '+(t.c>=0?'+':'')+t.c.toFixed(2)+'%</div>'
 +'<div class="bar"><div class="fill" style="width:'+Math.min(r||0,100)+'%;background:'+cor+'"></div></div>'
-+'<span style="width:34px;text-align:right">'+(r!=null?r:'--')+'</span>'+sparkHTML(sparks[s])+pos+'</div>';}
++'<span style="width:36px;text-align:right;color:'+cor+'">'+(r!=null?r:'--')+'</span>'+sparkHTML(sparks[s])+pos+'</div>';}
 function adminHTML(){const i=function(nm,v,ty,ph){return '<input name="'+nm+'" type="'+(ty||'text')+'" value="'+esc(v)+'" placeholder="'+esc(ph||'')+'">';};
 return '<div class="grid2">'
 +'<label>Modo: '+sel('modo',['simulacao','real'],cfg.modo)+'</label>'
 +'<label>Melhor par: '+sel('melhor',['true','false'],String(cfg.melhor))+'</label>'
 +'<label>Velas: '+sel('intervalo',['1m','5m','15m','30m','1h'],cfg.intervalo)+'</label>'
 +'<label>Stop %: '+i('stopPercent',cfg.stopPercent)+'</label>'
-+'<label>RSI periodo: '+i('rsiPeriodo',cfg.rsiPeriodo)+'</label>'
++'<label>RSI período: '+i('rsiPeriodo',cfg.rsiPeriodo)+'</label>'
 +'<label>RSI compra: '+i('rsiCompra',cfg.rsiCompra)+'</label>'
-+'<label>RSI neutro (venda): '+i('rsiNeutro',cfg.rsiNeutro)+'</label>'
-+'<label>Valor op (USDT): '+i('valorOperacao',cfg.valorOperacao)+'</label>'
-+'<label>Saldo simulado: '+i('saldoSim',cfg.saldoSim)+'</label>'
++'<label>RSI neutro: '+i('rsiNeutro',cfg.rsiNeutro)+'</label>'
++'<label>Valor op: '+i('valorOperacao',cfg.valorOperacao)+'</label>'
++'<label>Saldo sim: '+i('saldoSim',cfg.saldoSim)+'</label>'
 +'<label>PIN: '+i('pin',cfg.pin)+'</label></div>'
 +'<label>Pares: <input name="pares" style="width:100%" value="'+esc(cfg.pares.join(','))+'"></label>'
 +'<label>API Key: '+i('apiKey',cfg.apiKey)+'</label>'
@@ -159,28 +167,32 @@ if(!par)par=cfg.pares[0]||'BTCUSDT';
 let k=null;try{k=await klines(par);}catch(e){}
 let barra='';for(const s of cfg.pares){const t=tk[s]||{p:0,c:0};
 barra+='<span class="tag">'+s+' <b>'+t.p.toFixed(2)+'</b> '+(t.c>=0?'+':'')+t.c.toFixed(2)+'%</span>';}
-const saldo=cfg.modo==='real'?'CONTA REAL (API)':Number(cfg.saldoSim).toFixed(2)+' USDT';
+const saldo=cfg.modo==='real'?'CONTA REAL':Number(cfg.saldoSim).toFixed(2)+' USDT';
 let posHTML='';const ks=Object.keys(cfg.posicoes);
-if(!ks.length)posHTML='<div class="big">NENHUMA POSICAO ABERTA</div>';
-else for(const s of ks){const p=cfg.posicoes[s];posHTML+='<div class="row"><span class="sym">'+s+'</span><div class="val">'+Number(p.qty).toFixed(6)+' @ '+Number(p.preco).toFixed(4)+(p.esc?' <b style="color:#ff0">[RECUPERACAO]</b>':'')+'</div></div>';}
-let termHTML='';for(const h of cfg.hist)termHTML+='<div><span class="t">['+fmtHora(h.t)+']</span> '+esc(h.txt)+'</div>';
+if(!ks.length)posHTML='<div style="text-align:center;color:#4e7a5e;padding:8px">Nenhuma posição aberta</div>';
+else for(const s of ks){const p=cfg.posicoes[s];posHTML+='<div class="row"><span class="sym">'+s+'</span><div class="val">'+Number(p.qty).toFixed(6)+' @ '+Number(p.preco).toFixed(4)+(p.esc?' <b style="color:#ffd700">[RECUPERAÇÃO x2]</b>':'')+'</div></div>';}
+let termHTML='';for(const h of cfg.hist)termHTML+='<div><span class="t">'+fmtHora(h.t)+'</span> '+esc(h.txt)+'</div>';
 const st=cfg.stats;
 const html='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-+'<title>MATRIXGOLD CYBER 7.2</title>'+CSS+'</head><body><div class="wrap">'
-+'<h1>MATRIXGOLD CYBER</h1><div class="sub">7.2 CLEAN :: MODO '+cfg.modo.toUpperCase()+' :: RSI '+cfg.rsiPeriodo+'p ('+cfg.rsiCompra+'/'+cfg.rsiNeutro+') :: VELAS '+cfg.intervalo+'</div>'
++'<title>MatrixGold 7.3</title>'+CSS+'</head><body>'+rainHTML()+'<div class="wrap">'
++'<h1>MATRIX<span class="gold">GOLD</span></h1>'
++'<div class="sub">v7.3 :: '+cfg.modo.toUpperCase()+' :: RSI '+cfg.rsiPeriodo+'p ('+cfg.rsiCompra+'/'+cfg.rsiNeutro+') :: velas '+cfg.intervalo+'</div>'
 +'<div class="tick"><div class="tickin">'+barra+'</div></div>'
 +(erroMsg?'<div class="msg">ERRO: '+esc(erroMsg)+'</div>':'')
-+'<div class="panel"><div class="ptitle">STATUS :: CICLO '+cicloHora+' :: UPTIME '+Math.floor((Date.now()-BOOT)/60000)+' MIN</div>'
-+'<div class="grid2"><span>SALDO: <b>'+saldo+'</b></span><span>WIN/LOSS: <b>'+st.w+'/'+st.l+'</b></span>'
-+'<span>PNL TOTAL: <b style="color:'+(st.pnl>=0?'#0f0':'#f33')+'">'+(st.pnl>=0?'+':'')+Number(st.pnl).toFixed(4)+' USDT</b></span>'
-+'<span>CAPITAL VIRTUAL: <b>'+Number(cfg.saldoSim).toFixed(2)+' USDT</b></span></div>'+posHTML+'</div>'
-+'<div class="panel"><div class="ptitle">RSI SCANNER</div>'+cfg.pares.map(rsiRow).join('')+'</div>'
++'<div class="panel"><div class="ptitle">Status :: ciclo '+cicloHora+' :: uptime '+Math.floor((Date.now()-BOOT)/60000)+' min</div>'
++'<div class="cards">'
++'<div class="kpi"><span class="k">SALDO</span><b>'+saldo+'</b></div>'
++'<div class="kpi"><span class="k">WIN / LOSS</span><b>'+st.w+' / '+st.l+'</b></div>'
++'<div class="kpi"><span class="k">PNL TOTAL</span><b style="color:'+(st.pnl>=0?'#00e676':'#ff5252')+'">'+(st.pnl>=0?'+':'')+Number(st.pnl).toFixed(4)+'</b></div>'
++'<div class="kpi"><span class="k">CAPITAL VIRTUAL</span><b>'+Number(cfg.saldoSim).toFixed(2)+' USDT</b></div>'
++'</div>'+posHTML+'</div>'
++'<div class="panel"><div class="ptitle">RSI Scanner</div>'+cfg.pares.map(rsiRow).join('')+'</div>'
 +(k?velasHTML(k,par):'')
-+'<div class="panel"><div class="ptitle">CURVA DE CAPITAL ('+cfg.ops.length+' OPS)</div>'+curvaHTML()+'</div>'
-+'<div class="panel"><div class="ptitle">TERMINAL</div><div class="term">'+(termHTML||'AGUARDANDO...')+'</div></div>'
-+'<div class="panel"><div class="ptitle">CONFIGURACAO</div>'
++'<div class="panel"><div class="ptitle">Curva de capital ('+cfg.ops.length+' ops)</div>'+curvaHTML()+'</div>'
++'<div class="panel"><div class="ptitle">Terminal</div><div class="term">'+(termHTML||'Aguardando...')+'</div></div>'
++'<div class="panel"><div class="ptitle">Configuração</div>'
 +'<form method="POST" action="/salvar">'+adminHTML()
-+'<form method="POST" action="/reset" onsubmit="return confirm(\'Zerar estatisticas?\')"><input name="pin" type="password" placeholder="PIN p/ zerar stats"> <button class="mini">ZERAR STATS</button></form>'
++'<form method="POST" action="/reset" onsubmit="return confirm(\'Zerar estatísticas?\')"><input name="pin" type="password" placeholder="PIN"> <button class="mini">ZERAR STATS</button></form>'
 +'</div></div></body></html>';
 res.send(html);});
 app.post('/salvar',(req,res)=>{const b=req.body||{};
@@ -195,11 +207,10 @@ if(pares.length)cfg.pares=pares;
 cfg.rsiPeriodo=+b.rsiPeriodo||14;cfg.rsiCompra=+b.rsiCompra||30;cfg.rsiVenda=+b.rsiVenda||70;cfg.rsiNeutro=+b.rsiNeutro||50;
 cfg.valorOperacao=Math.max(+b.valorOperacao||1,1);
 cfg.saldoSim=+b.saldoSim||100;cfg.stopPercent=Math.max(+b.stopPercent||0,0);
-salvar();log('CONFIG SALVA :: '+cfg.modo+' :: velas '+cfg.intervalo+' :: valor '+cfg.valorOperacao);
-res.redirect('/');});
+salvar();log('CONFIG SALVA :: '+cfg.modo+' :: velas '+cfg.intervalo);res.redirect('/');});
 app.post('/reset',(req,res)=>{const b=req.body||{};
 if(cfg.pin&&b.pin!==cfg.pin)return res.redirect('/');
 cfg.stats={w:0,l:0,pnl:0};cfg.ops=[];salvar();log('ESTATISTICAS ZERADAS');res.redirect('/');});
 app.get('/ping',(req,res)=>res.type('text/plain').send('OK'));
 setInterval(ciclo,60000);ciclo();
-app.listen(PORT,()=>console.log('MATRIXGOLD 7.2 CLEAN ONLINE NA PORTA '+PORT));
+app.listen(PORT,()=>console.log('MATRIXGOLD 7.3 ONLINE NA PORTA '+PORT));
