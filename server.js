@@ -1,6 +1,6 @@
 // =====================================================================
-// MONEY.AI v8.6 "ARENA" — ARQUIVO ÚNICO COMPLETO
-// Radar automático · RSI · OKX + Binance · Sincronia de relógio OKX
+// MONEY.AI v8.7 "ARENA" — ARQUIVO ÚNICO COMPLETO
+// Novo visual: tema bancário dark navy + gradiente roxo
 // =====================================================================
 const fs=require('fs'),crypto=require('crypto'),express=require('express');
 const app=express();app.use(express.json());
@@ -34,7 +34,7 @@ function estadoLive(){const c=DB.config;return{config:{corretora:c.corretora,mod
  painel:{total:LISTA.length,top:TOP}};}
 const push=()=>CLI.forEach(c=>c.write('data: '+JSON.stringify({estado:JSON.stringify(estadoLive())})+'\n\n'));
 
-// ---------- SINCRONIA DE RELÓGIO OKX (corrige erro 50102) ----------
+// ---------- SINCRONIA DE RELÓGIO OKX ----------
 let OKX_OFF=0,okxSyncT=0;
 async function syncOkx(){
  try{const j=await(await fetch('https://www.okx.com/api/v5/public/time')).json();
@@ -43,7 +43,7 @@ async function syncOkx(){
  }catch(e){log('⚠ falha ao sincronizar relógio OKX');}}
 setInterval(()=>{if(DB.config.corretora==='okx'&&DB.config.keys.okx.key)syncOkx();},10*60*1000);
 
-// ---------- RADAR: mercado inteiro + variação 24h ----------
+// ---------- RADAR ----------
 async function mercado(){
  try{
   if(DB.config.corretora==='okx'){
@@ -79,7 +79,7 @@ async function buscarPares(){
  push();
  return LISTA;}
 
-// ---------- COTAÇÕES REAIS (API pública, sem chave) ----------
+// ---------- COTAÇÕES ----------
 async function velasB(p){const j=await(await fetch('https://api.binance.com/api/v3/klines?symbol='
  +fBin(p)+'&interval='+DB.config.intervalo+'&limit=101')).json();
  if(!Array.isArray(j))throw new Error('velas');return j.map(v=>+v[4]).slice(0,-1);}
@@ -95,15 +95,13 @@ function rsi(f,n){if(f.length<n+2)return null;let g=0,l=0;
   ag=(ag*(n-1)+Math.max(d,0))/n;al=(al*(n-1)+Math.max(-d,0))/n;}
  return al===0?100:100-100/(1+ag/al);}
 
-// ---------- API PRIVADA (execução de ordens) ----------
+// ---------- API PRIVADA ----------
 const qs=o=>{const s=new URLSearchParams();Object.keys(o).forEach(k=>s.append(k,o[k]));return s.toString();};
 async function binPriv(v,path,par){par.timestamp=Date.now();par.recvWindow=10000;const s=qs(par);
  const j=await(await fetch('https://api.binance.com'+path+'?'+s+'&signature='
  +crypto.createHmac('sha256',DB.config.keys.bin.sec).update(s).digest('hex'),
  {method:v,headers:{'X-MBX-APIKEY':DB.config.keys.bin.key}})).json();
  if(j.code)throw new Error('BIN '+j.code+' '+j.msg);return j;}
-
-// Timestamp ISO 8601 com o offset sincronizado com o relógio da OKX
 function okxHead(m,p,c){const k=DB.config.keys.okx;
  const ts=new Date(Date.now()+OKX_OFF).toISOString();
  const h={'OK-ACCESS-KEY':k.key,'OK-ACCESS-TIMESTAMP':ts,'Content-Type':'application/json',
@@ -117,11 +115,10 @@ async function okxPriv(m,p,c){
   if(j.code==='0')return j.data;
   if(j.code==='50102'||j.code==='50103'||j.code==='50113'){
    log('⏱️ relógio defasado ('+j.code+') — ressincronizando com a OKX…');
-   await syncOkx();continue;} // tenta de novo com o relógio corrigido
+   await syncOkx();continue;}
   throw new Error('OKX '+j.code+' '+j.msg);}
  throw new Error('OKX 50102 persistiu após 3 sincronizações do relógio');}
 
-// ---------- ORDENS ----------
 const FILT={};
 async function lotSize(p){if(FILT[p])return FILT[p];
  const j=await(await fetch('https://api.binance.com/api/v3/exchangeInfo?symbol='+fBin(p))).json();
@@ -169,7 +166,7 @@ async function sair(p,px0,mot){const o=DB.pos[p];if(!o)return;let pf=px0;
  delete DB.pos[p];save();push();
  log((w?'✅ VITÓRIA':'💀 DERROTA')+' '+p+' ('+mot+') :: '+(liq>=0?'+':'')+liq.toFixed(4)+' USDT');}
 
-// ---------- MOTOR AUTÔNOMO ----------
+// ---------- MOTOR ----------
 async function ciclo(){const k=DB.config;if(busy)return;busy=true;
  try{
   if(k.modo==='real'){const ok=k.corretora==='binance'
@@ -238,78 +235,129 @@ app.get('/api/stream',(r,s)=>{s.set({'Content-Type':'text/event-stream','Cache-C
  LOGS.slice(-40).forEach(l=>s.write('data: '+JSON.stringify({log:l})+'\n\n'));
  CLI.push(s);r.on('close',()=>{const i=CLI.indexOf(s);if(i>=0)CLI.splice(i,1);});});
 
-// ---------- PAINEL ----------
+// ---------- PAINEL (tema bancário dark navy) ----------
 const PAINEL=`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Money.AI Arena</title>
-<style>*{box-sizing:border-box}body{font-family:'Segoe UI',system-ui,sans-serif;background:#07070d;
-color:#eae6ff;max-width:640px;margin:0 auto;padding:0 14px 60px}
-.top{display:flex;justify-content:space-between;align-items:center;padding:16px 4px 8px}
-.logo{font-size:20px;font-weight:900}.logo em{font-style:normal;color:#07070d;
-background:linear-gradient(135deg,#ec4899,#a855f7);padding:2px 8px;border-radius:10px;margin-right:6px}
-.tag{font-size:10px;font-weight:800;padding:4px 10px;border-radius:20px;background:rgba(168,85,247,.15);
-color:#d8b4fe;border:1px solid rgba(168,85,247,.4)}
-.tag.real{background:rgba(236,72,153,.2);color:#f9a8d4;border-color:rgba(236,72,153,.6)}
-.card{background:#101018;border:1px solid #23233a;border-radius:16px;padding:16px;margin:12px 0}
-.card h3{margin:0 0 12px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#ec4899}
-.arena{text-align:center}.char{width:100px;height:100px;margin:10px auto;border-radius:50%;font-size:42px;
-display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#ec4899,#a855f7)}
-.coins{font-size:28px;font-weight:900;color:#fde047}
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Money.AI · Arena</title>
+<style>
+:root{--roxo:#7c3aed;--roxo2:#9333ea}
+*{box-sizing:border-box}
+body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:#070d1f;
+background:radial-gradient(1100px 480px at 50% -10%,#2b1b5e 0%,#0a1226 46%,#070d1f 100%);
+background-attachment:fixed;color:#eef1fb;max-width:480px;margin:0 auto;padding:0 16px 70px}
+.hdr{display:flex;justify-content:space-between;align-items:center;padding:18px 2px 10px}
+.brand{display:flex;align-items:center;gap:10px}
+.avatar{width:38px;height:38px;border-radius:13px;display:flex;align-items:center;justify-content:center;
+font-weight:900;font-size:17px;color:#fff;background:linear-gradient(135deg,var(--roxo2),#c026d3)}
+.brand b{display:block;font-size:15px}
+.brand span{font-size:10px;color:#8ea0c9;letter-spacing:1px}
+.tag{font-size:10px;font-weight:800;padding:4px 11px;border-radius:14px;
+background:rgba(147,51,234,.16);color:#c4b5fd;border:1px solid rgba(147,51,234,.45)}
+.tag.real{background:rgba(225,29,72,.18);color:#fda4af;border-color:rgba(225,29,72,.55)}
+.card{background:rgba(22,32,62,.75);border:1px solid rgba(148,163,216,.14);border-radius:20px;
+padding:16px;margin:12px 0;box-shadow:0 10px 26px rgba(2,6,23,.45)}
+.card h3{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:11px;letter-spacing:2px;
+text-transform:uppercase;color:#a5b4d6;font-weight:800}
+.ic{width:15px;height:15px;fill:none;stroke:#8b5cf6;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.cartao{background:linear-gradient(135deg,#6d28d9,#9333ea 60%,#b45cf0);border-radius:22px;
+padding:20px 18px;margin:6px 0 14px;color:#fff;box-shadow:0 14px 30px rgba(109,40,217,.35)}
+.crow{display:flex;justify-content:space-between;align-items:center}
+.clab{font-size:10px;letter-spacing:2px;font-weight:800;opacity:.85}
+.crow .ic{stroke:#fff;opacity:.9}
+.coins{font-size:30px;font-weight:900;margin:8px 0 10px;letter-spacing:.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chipx{font-size:11px;font-weight:700;padding:4px 10px;border-radius:12px;
+background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22)}
 .row{display:flex;gap:8px}.row>div,.row>button{flex:1}
-label{display:block;font-size:10px;color:#8b8ba3;font-weight:700;margin:8px 2px 4px;letter-spacing:1px;text-transform:uppercase}
-input,select{width:100%;padding:11px;border-radius:10px;border:1px solid #2c2c44;background:#0d0d16;color:#eae6ff;font-size:14px}
-.seg{display:flex;gap:6px;margin-bottom:8px}.seg button{flex:1;background:#16162a;border:1px solid #2c2c44;
-color:#8b8ba3;border-radius:10px;padding:8px 0;font-size:12px;font-weight:700;cursor:pointer}
-.seg button.on{background:linear-gradient(135deg,#ec4899,#a855f7);color:#fff;border-color:#ec4899}
-.btn{display:block;width:100%;margin-top:10px;padding:14px;border:0;border-radius:12px;font-size:15px;
-font-weight:900;letter-spacing:1px;cursor:pointer;text-transform:uppercase;
-background:linear-gradient(135deg,#ec4899,#a855f7);color:#fff}
-.btn2{background:#16162a;border:1px solid #2c2c44;color:#d8b4fe}
-.chip{font-size:11px;font-weight:700;padding:4px 10px;border-radius:14px;background:#1a1a2b;
-border:1px solid #2c2c44;color:#d8b4fe;margin:3px;display:inline-block}
+label{display:block;font-size:9.5px;color:#7d8bb3;font-weight:800;margin:9px 2px 4px;letter-spacing:1.5px;text-transform:uppercase}
+input,select{width:100%;padding:12px;border-radius:13px;border:1px solid rgba(148,163,216,.22);
+background:#0c142e;color:#eef1fb;font-size:13px}
+input:focus,select:focus{outline:none;border-color:var(--roxo2)}
+.seg{display:flex;gap:6px;margin-bottom:8px}
+.seg button{flex:1;background:rgba(255,255,255,.05);border:1px solid rgba(148,163,216,.18);
+color:#93a0c8;border-radius:12px;padding:8px 0;font-size:11.5px;font-weight:700;cursor:pointer}
+.seg button.on{background:linear-gradient(135deg,var(--roxo),#a855f7);color:#fff;border-color:transparent;
+box-shadow:0 4px 14px rgba(124,58,237,.35)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px;
+padding:14px;border:0;border-radius:14px;font-size:14px;font-weight:900;letter-spacing:1px;cursor:
+pointer;text-transform:uppercase;color:#fff;background:linear-gradient(135deg,var(--roxo2),#a855f7);
+box-shadow:0 6px 18px rgba(147,51,237,.35)}
+.btn2{background:#fff;color:#221142;box-shadow:none;border:1px solid #fff}
+.ib{width:15px;height:15px;flex:none}
+.chip{font-size:10.5px;font-weight:700;padding:4px 9px;border-radius:11px;
+background:rgba(255,255,255,.06);border:1px solid rgba(148,163,216,.18);color:#c7cff2;margin:3px;display:inline-block}
 .chip.up{color:#4ade80}.chip.dn{color:#fb7185}
-.term{background:#050509;border:1px solid #23233a;border-radius:10px;padding:10px;height:190px;
-overflow-y:auto;font:11px monospace;color:#a5a5c4;white-space:pre-wrap;line-height:1.6}
+.term{background:#060b1c;border:1px solid rgba(148,163,216,.14);border-radius:14px;padding:10px;height:180px;
+overflow-y:auto;font:10.5px monospace;color:#9db1dd;white-space:pre-wrap;line-height:1.65}
 table{width:100%;border-collapse:collapse;font-size:12px}
-th{color:#8b8ba3;text-align:left;font-size:9px;letter-spacing:1px;padding:5px;border-bottom:1px solid #23233a;text-transform:uppercase}
-td{padding:7px 5px;border-bottom:1px solid #1a1a2c}.pw{color:#4ade80}.pl{color:#fb7185}
-.npar{font-size:11px;color:#d8b4fe;font-weight:700;text-align:center;margin-top:8px}
-.posrow{background:#16162a;border:1px solid #2c2c44;border-radius:10px;padding:10px;margin:6px 0;
-font-size:13px;display:flex;justify-content:space-between}
-.radar{display:flex;flex-wrap:wrap;gap:6px;min-height:24px}
+th{color:#7d8bb3;text-align:left;font-size:9px;letter-spacing:1px;padding:5px;border-bottom:1px solid rgba(148,163,216,.14);text-transform:uppercase}
+td{padding:7px 5px;border-bottom:1px solid rgba(148,163,216,.08)}
+.pw{color:#4ade80}.pl{color:#fb7185}
+.npar{font-size:11px;color:#8b5cf6;font-weight:700;text-align:center;margin-top:8px}
+.posrow{background:rgba(255,255,255,.05);border:1px solid rgba(148,163,216,.16);border-radius:13px;
+padding:11px;margin:6px 0;font-size:13px;display:flex;justify-content:space-between}
+.radar{display:flex;flex-wrap:wrap;gap:5px;min-height:22px}
 </style></head><body>
-<div class="top"><div class="logo"><em>M</em>MONEY.AI ARENA</div><b id="modotag" class="tag">…</b></div>
-<div class="card arena"><div class="char">🤖</div><div class="coins" id="saldo">—</div>
-<div><span class="chip" id="cV">—</span><span class="chip" id="cW">0 WIN</span>
-<span class="chip" id="cL">0 LOSS</span><span class="chip" id="cLq">Líq 0</span></div></div>
-<div class="card"><h3>🔎 Radar — o robô escolhe as moedas</h3>
-<div class="seg" id="segS"><button data-v="alta">🚀 Em alta</button><button data-v="baixa">💀 Em queda</button><button data-v="volume">💧 Volume</button><button data-v="todos">🌐 Todos</button></div>
-<label>Quantidade de moedas no radar</label><input id="qtd" type="number" min="5" max="200">
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-radar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 12 18.5 5.5"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="12" r="3.5"/><path d="M11 12h9m-3.5 0v3.5m-2.5-3.5v2.5"/></symbol>
+<symbol id="i-slide" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+<symbol id="i-trofeu" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></symbol>
+<symbol id="i-carteira" viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h12"/><path d="M3 8h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="13" r="1.3"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 5 13.5h6.5L10 22l8.5-11.5H12z"/></symbol>
+<symbol id="i-globo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.7 2.7 4 5.7 4 9s-1.3 6.3-4 9c-2.7-2.7-4-5.7-4-9s1.3-6.3 4-9z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></symbol>
+<symbol id="i-lixeira" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></symbol>
+</svg>
+<div class="hdr">
+ <div class="brand">
+  <div class="avatar">M</div>
+  <div><b>Money.AI</b><span>ARENA · V8.7</span></div>
+ </div>
+ <b id="modotag" class="tag">…</b>
+</div>
+<div class="cartao">
+ <div class="crow"><span class="clab">SALDO DISPONÍVEL</span>
+  <svg class="ic"><use href="#i-carteira"/></svg></div>
+ <div class="coins" id="saldo">—</div>
+ <div class="chips">
+  <span class="chipx" id="cV">—</span><span class="chipx" id="cW">0 WIN</span>
+  <span class="chipx" id="cL">0 LOSS</span><span class="chipx" id="cLq">Líq 0</span>
+ </div>
+</div>
+<div class="card"><h3><svg class="ic"><use href="#i-radar"/></svg>Radar — moedas</h3>
+<div class="seg" id="segS"><button data-v="alta">Em alta</button><button data-v="baixa">Em queda</button><button data-v="volume">Volume</button><button data-v="todos">Todos</button></div>
+<label>Quantidade de moedas</label><input id="qtd" type="number" min="5" max="200">
 <div class="npar" id="nPar">🔎 …</div><div class="radar" id="topLista"></div></div>
-<div class="card"><h3>🗝️ Chaves API</h3>
+<div class="card"><h3><svg class="ic"><use href="#i-key"/></svg>Chaves API</h3>
 <div class="row"><div><input id="ok" placeholder="OKX Key"></div><div><input id="os" type="password" placeholder="Secret"></div><div><input id="opp" type="password" placeholder="Passphrase"></div></div>
 <div style="height:8px"></div>
-<div class="row"><div><input id="bk" placeholder="Binance Key"></div><div><input id="bs" type="password" placeholder="Binance Secret"></div></div>
-<div class="npar" id="kst">…</div>
+<div class="row"><div><input id="bk" placeholder="Binance Key"></div><div><input id="bs" type="password" placeholder="Secret"></div></div>
+<div class="npar" id="kst" style="color:#7d8bb3">…</div>
 <div class="seg" id="segC"><button data-v="binance">Binance</button><button data-v="okx">OKX</button></div>
 <div class="seg" id="segM"><button data-v="simulacao">Simulação</button><button data-v="real">Real</button></div>
-<div class="seg" id="segA"><button data-v="1">Demo</button><button data-v="0">Live</button></div>
-<div class="row"><button class="btn btn2" id="bTestar">🔑 Testar</button><button class="btn btn2" id="bIp">🌐 IP</button></div></div>
-<div class="card"><h3>⚙️ Estratégia</h3>
+<div class="seg" id="segA"><button data-v="1">Demo</button><button data-v="0">LIVE</button></div>
+<div class="row">
+ <button class="btn btn2" id="bTestar"><svg class="ib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-check"/></svg>Testar</button>
+ <button class="btn btn2" id="bIp"><svg class="ib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-globo"/></svg>IP</button>
+</div></div>
+<div class="card"><h3><svg class="ic"><use href="#i-slide"/></svg>Estratégia</h3>
 <input type="hidden" id="selecao"><input type="hidden" id="corretora"><input type="hidden" id="modo"><input type="hidden" id="okxDemo">
 <div class="row"><div><label>Velas</label><select id="intv"><option>1m</option><option>5m</option><option>15m</option><option>1h</option></select></div>
 <div><label>Valor/op USDT</label><input id="valor" type="number" step="0.01"></div></div>
 <div class="row"><div><label>RSI período</label><input id="rsip" type="number"></div>
-<div><label>Pares manuais</label><input id="pares" placeholder="vazio = radar automático"></div></div>
+<div><label>Pares manuais</label><input id="pares" placeholder="vazio = radar"></div></div>
 <div class="row"><div><label>Compra RSI &lt;</label><input id="compra" type="number"></div>
 <div><label>Venda RSI &gt;</label><input id="venda" type="number"></div></div>
 <div class="row"><div><label>Alvo TP %</label><input id="tp" type="number" step="0.1"></div>
 <div><label>Stop SL %</label><input id="sl" type="number" step="0.1"></div></div>
-<button class="btn" id="bSalvar">⚡ Salvar e Ativar</button>
-<div class="row"><button class="btn btn2" id="bZerar">🧹 Zerar placar</button>
+<button class="btn" id="bSalvar"><svg class="ib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><use href="#i-bolt"/></svg>Salvar e Ativar</button>
+<div class="row"><button class="btn btn2" id="bZerar"><svg class="ib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-lixeira"/></svg>Zerar placar</button>
 <span class="npar" id="ips" style="align-self:center"></span></div></div>
-<div class="card"><h3>🎯 Posições abertas</h3><div id="pos"></div></div>
-<div class="card"><h3>📜 Log</h3><div class="term" id="term"></div></div>
-<div class="card"><h3>🏆 Placar</h3><table id="hist"></table></div>
+<div class="card"><h3><svg class="ic"><use href="#i-target"/></svg>Posições abertas</h3><div id="pos"></div></div>
+<div class="card"><h3><svg class="ic"><use href="#i-clock"/></svg>Atividade</h3><div class="term" id="term"></div></div>
+<div class="card"><h3><svg class="ic"><use href="#i-trofeu"/></svg>Placar</h3><table id="hist"></table></div>
 <script>
 function gid(i){return document.getElementById(i)}
 var ALVO={segS:'selecao',segC:'corretora',segM:'modo',segA:'okxDemo'};
@@ -336,7 +384,7 @@ function render(e){var c=e.config;
  var ps=Object.keys(e.pos);
  gid('pos').innerHTML=ps.length?ps.map(function(p){var o=e.pos[p];
   return '<div class="posrow"><span><b>'+p+'</b> @ '+o.px.toFixed(4)+'</span><span>'+fmt(o.val)+' USDT · '+o.origem+'</span></div>';}).join('')
-  :'<span style="color:#8b8ba3;font-size:13px">nenhuma posição aberta</span>';
+  :'<span style="color:#7d8bb3;font-size:13px">nenhuma posição aberta</span>';
  var h=e.hist.slice().reverse();
  gid('hist').innerHTML='<tr><th>Par</th><th>Res</th><th>Líq</th><th>Hora</th></tr>'
  +h.map(function(x){return '<tr><td>'+x.par+'</td><td class="'+(x.res==='WIN'?'pw':'pl')+'">'+x.res
@@ -368,7 +416,7 @@ app.get('/',(r,s)=>s.type('html').send(PAINEL));
 
 // ---------- START ----------
 const PORT=process.env.PORT||3000;
-app.listen(PORT,()=>{console.log('MONEY.AI v8.6 ATIVO :: porta '+PORT);
+app.listen(PORT,()=>{console.log('MONEY.AI v8.7 ATIVO :: porta '+PORT);
  buscarPares().then(()=>{log('🤖 Radar inicializado');push();});
  if(DB.config.corretora==='okx')syncOkx();
  setTimeout(ciclo,3000);});
