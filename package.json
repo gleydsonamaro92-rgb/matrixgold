@@ -1,8 +1,8 @@
 {
   "name": "moneyai",
-  "version": "8.0.0",
+  "version": "8.2.0",
   "main": "server.js",
-  "engines": { "node": ">=18" },
   "scripts": { "start": "node server.js" },
-  "dependencies": { "express": "^4.19.0" }
+  "engines": { "node": ">=18" },
+  "dependencies": { "express": "^4.19.2" }
 }
