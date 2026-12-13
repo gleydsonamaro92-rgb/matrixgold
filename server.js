@@ -3,18 +3,19 @@ const http=require('http'),https=require('https'),fs=require('fs');
 const PORT=process.env.PORT||3000;
 const FILE='data.json';
 let DB={users:{},events:[],sysLogs:[]};
-try{const d=JSON.parse(fs.readFileSync(FILE,'utf8'));
-DB={users:d.users||{},events:d.events||[],sysLogs:d.sysLogs||[]};}catch(e){}
-if(!DB.users)DB.users={};if(!DB.events)DB.events=[];if(!DB.sysLogs)DB.sysLogs=[];
+try{const d=JSON.parse(fs.readFileSync(FILE,'utf8'));DB={users:d.users||{},events:d.events||[],sysLogs:d.sysLogs||[]};}catch(e){}
+if(!DB.users)DB.users={};if(!DB.events)DB.events=[];if(!DB.sysLogs)DB.sysLogs=[];DB.events=DB.events||[];
 function save(){clearTimeout(save.t);save.t=setTimeout(function(){try{fs.writeFileSync(FILE,JSON.stringify(DB));}catch(e){}},500);}
 const now=()=>new Date().toLocaleTimeString('pt-BR');
 function slog(m){DB.sysLogs.push('['+now()+'] '+m);if(DB.sysLogs.length>140)DB.sysLogs.splice(0,100);save();}
-function ulog(u,m){const x=DB.users[u];if(!x)return;x.logs=(x.logs||[]);x.logs.push(now()+' '+m);if(x.logs.length>140)x.logs.splice(0,100);save();}
+function ulog(u,m){const x=DB.users[u];if(!x)return;x.logs=x.logs||[];x.logs.push(now()+' '+m);if(x.logs.length>140)x.logs.splice(0,100);save();}
 
 const PAIRS=['BTC','ETH','BNB','SOL','XRP','DOGE','ADA','AVAX','LINK','DOT','LTC','TRX','ATOM','SUI','NEAR','UNI'];
 const FEE=0.00075;
-const DEF={m15:1,rsiPeriod:9,rsiBuy:20,rsiPump:85,rsiPartial:50,rsiTarget:75,maxPos:5,tradeValue:1,stopWickPct:1.5,maxTradesDay:60};
+const DEF={m15:1,rsiPeriod:9,rsiBuy:20,rsiPump:85,rsiPartial:50,rsiTarget:75,maxPos:5,tradeValue:1,stopWickPct:1.5,maxTradesDay:60,hourStart:9,hourEnd:21,timeStopBars:36,lossStreak:4,coolDownMin:120};
 const H={},M={},LC={},C15={};
+const CFG=us=>Object.assign({},DEF,us.cfg);
+function brHour(){try{return +new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',hour12:false,timeZone:'America/Sao_Paulo'}).format(new Date());}catch(e){return (new Date().getUTCHours()+21)%24;}}
 
 function rsiS(cl,p){const out=[null];let g=0,l=0;
  for(let i=1;i<cl.length;i++){const d=cl[i]-cl[i-1],up=d>0?d:0,dn=d<0?-d:0;
@@ -24,8 +25,12 @@ function rsiS(cl,p){const out=[null];let g=0,l=0;
 function sma20(cl){if(!cl||cl.length<20)return null;let s=0;for(let i=cl.length-20;i<cl.length;i++)s+=cl[i];return s/20;}
 function evPush(u,sym,type,price,pnl){DB.events.push({user:u,sym:sym,type:type,price:price,pnl:(typeof pnl==='number')?+pnl.toFixed(2):null,t:Date.now()});if(DB.events.length>400)DB.events.splice(0,100);save();}
 
-function buyTicket(u,sym){const us=DB.users[u];if(!us)return;const cfg=us.cfg,m=M[sym];
+function buyTicket(u,sym){const us=DB.users[u];if(!us)return;const cfg=CFG(us),m=M[sym];
  if(!m||!m.price||us.pos[sym])return;
+ if(us.pauseUntil&&Date.now()<us.pauseUntil)return;
+ const h=brHour(),cross=cfg.hourStart>cfg.hourEnd;
+ const okH=cross?(h>=cfg.hourStart||h<cfg.hourEnd):(h>=cfg.hourStart&&h<cfg.hourEnd);
+ if(!okH){ulog(u,'⏰ Gatilho '+sym+' fora do horário ('+cfg.hourStart+'-'+cfg.hourEnd+'h) — pulado');return;}
  if(Object.keys(us.pos).length>=cfg.maxPos){ulog(u,'Máx. posições — '+sym+' pulado');return;}
  const today=new Date().toISOString().slice(0,10);
  if(us.tradesDay!==today){us.tradesDay=today;us.tradesToday=0;}
@@ -39,21 +44,28 @@ function buyTicket(u,sym){const us=DB.users[u];if(!us)return;const cfg=us.cfg,m=
  ulog(u,'ENTRADA '+sym+' @ '+pr.toFixed(6)+' | stop '+stop.toFixed(6));
  slog('💰 '+sym+' compra @ '+pr.toFixed(6));}
 function sellPart(u,pos,frac,reason){const us=DB.users[u],m=M[pos.sym];if(!us||!m||!m.price)return;
- const pr=m.price,pnl=((pr/pos.entry)-1)*100-0.15,qty=pos.qty*frac;
+ const cfg=CFG(us),pr=m.price,pnl=((pr/pos.entry)-1)*100-0.15,qty=pos.qty*frac;
  const usdt=qty*pr*(1-FEE)-qty*pos.entry*(1+FEE);
  us.bal+=qty*pr*(1-FEE);us.stats.usdt=+((us.stats.usdt||0)+usdt).toFixed(4);pos.qty-=qty;
  evPush(u,pos.sym,(reason==='stop'?'stop':(frac===1?'sell':'partial')),pr,pnl);
  us.trades.push({sym:pos.sym,entry:pos.entry,exit:pr,pnl:+pnl.toFixed(2),reason:reason,ts:Date.now()});
  ulog(u,'['+reason+'] '+pos.sym+' | PnL '+(pnl>=0?'+':'')+pnl.toFixed(2)+'%'+(frac<1?' (50%)':''));
- if(pnl>=0)us.stats.w++;else us.stats.l++;
- if(frac===1)delete us.pos[pos.sym];else pos.partial=true;save();}
-function manage(u){const us=DB.users[u];if(!us||!us.run)return;
+ if(frac===1){
+  if(pnl>=0){us.stats.w++;us.lossSeq=0;}
+  else{us.stats.l++;us.lossSeq=(us.lossSeq||0)+1;
+   if(us.lossSeq>=cfg.lossStreak){us.pauseUntil=Date.now()+cfg.coolDownMin*60000;
+    ulog(u,'🛑 FREIO: '+us.lossSeq+' losses seguidos. Pausa até '+new Date(Date.now()+cfg.coolDownMin*60000).toLocaleTimeString('pt-BR')+' ('+cfg.coolDownMin+' min)');us.lossSeq=0;}}
+  delete us.pos[pos.sym];}
+ else pos.partial=true;
+ save();}
+function manage(u){const us=DB.users[u];if(!us||!us.run)return;const cfg=CFG(us);
  Object.keys(us.pos).forEach(function(k){const p=us.pos[k],m=M[k];if(!p||!m||m.price==null)return;
   if(m.price<=p.stop)sellPart(u,p,1,'stop');
-  else if(!p.partial&&m.rsi!=null&&m.rsi>=us.cfg.rsiPartial)sellPart(u,p,0.5,'parcial RSI50');
-  else if(p.partial&&m.rsi!=null&&m.rsi>=us.cfg.rsiTarget)sellPart(u,p,1,'alvo RSI');});}
+  else if(Math.floor((Date.now()-p.ts)/300000)>=cfg.timeStopBars)sellPart(u,p,1,'tempo');
+  else if(!p.partial&&m.rsi!=null&&m.rsi>=cfg.rsiPartial)sellPart(u,p,0.5,'parcial RSI50');
+  else if(p.partial&&m.rsi!=null&&m.rsi>=cfg.rsiTarget)sellPart(u,p,1,'alvo RSI');});}
 function checkEntry(u,sym){const us=DB.users[u];if(!us||!us.run)return;
- const cfg=us.cfg,hist=H[sym];if(!hist||hist.length<35||us.pos[sym])return;
+ const cfg=CFG(us),hist=H[sym];if(!hist||hist.length<35||us.pos[sym])return;
  const rs=rsiS(hist.map(function(c){return c.close;}),cfg.rsiPeriod);
  const r1=rs[rs.length-2],r2=rs[rs.length-1];
  if(r1==null||r2==null)return;
@@ -88,7 +100,7 @@ async function tick(){const t0=Date.now();
  slog('ciclo OK ('+PAIRS.length+' pares)');save();}
 setTimeout(tick,3000);setInterval(tick,60000);
 
-const PAGE=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MoneyAI v8.7</title><style>
+const PAGE=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MoneyAI</title><style>
 *{box-sizing:border-box;margin:0}body{font-family:system-ui;background:#141422;color:#eee}
 header{padding:10px;background:#1c2233;display:flex;justify-content:space-between}
 .pill{padding:2px 10px;border-radius:12px;font-size:12px;background:#500}
@@ -103,18 +115,22 @@ input,select{width:100%;padding:8px;margin:4px 0;border-radius:8px;border:1px so
 .btn{background:#7c4dff;color:#fff;border:none;border-radius:10px;padding:12px;font-size:15px;width:100%;margin-top:6px;cursor:pointer}
 .log{font-family:monospace;font-size:11px;white-space:pre-wrap;max-height:260px;overflow:auto;color:#a8b2d0}
 </style></head><body>
-<div id="login" style="max-width:400px;margin:50px auto" class="card"><h2>💰 MoneyAI v8.7</h2>
+<div id="login" style="max-width:400px;margin:60px auto" class="card">
+<h2>💰 MoneyAI</h2>
 <input id="lu" placeholder="usuário"><input id="lp" type="password" placeholder="senha">
-<button class="btn" id="bLog">ENTRAR</button><button class="btn" id="bNew" style="background:#26a69a">CRIAR CONTA</button><p id="lerr" class="y"></p></div>
+<button class="btn" id="bLog">ENTRAR</button>
+<button class="btn" id="bNew" style="background:#26a69a">CRIAR CONTA</button>
+<p id="lerr" class="y"></p></div>
 <div id="app" style="display:none">
 <header><b>💰 MoneyAI</b><span id="stStatus" class="pill">PARADO</span></header>
 <nav><button class="on" data-t="home">🏠</button><button data-t="mkt">📡</button><button data-t="carteira">💼</button><button data-t="logs">📜</button><button data-t="cfg">⚙️</button><button data-t="grafico">📈</button></nav>
 <div id="tab-home" class="tab on">
-<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">
 <div class="card"><div class="k">SALDO LIVRE</div><div class="v" id="kSaldo">—</div></div>
 <div class="card"><div class="k">PATRIMÔNIO</div><div class="v" id="kEq">—</div></div>
 <div class="card"><div class="k">PNL TOTAL (U)</div><div class="v" id="kPnl">—</div></div>
 <div class="card"><div class="k">POS. / STATS</div><div class="v" id="kPos">—</div></div></div>
+<div class="k" id="kPause" style="padding:4px 2px"></div>
 <button class="btn" id="btnRun">▶ INICIAR</button>
 <div class="card"><b>📋 Últimas operações</b><div id="hTrades"></div></div></div>
 <div id="tab-mkt" class="tab"><table id="mktTb"></table></div>
@@ -128,21 +144,24 @@ RSI período:<input id="cPer" type="number"><br>RSI compra:<input id="cBuy" type
 Pump máx:<input id="cPump" type="number"><br>Parcial em RSI:<input id="cParc" type="number">
 RSI alvo:<input id="cTgt" type="number"><br>Máx. posições:<input id="cMax" type="number">
 Valor/pos U:<input id="cVal" type="number"><br>Stop pavio %:<input id="cWick" type="number">
-Trades/dia:<input id="cDay" type="number"><br><button class="btn" id="bSave">💾 SALVAR</button></div></div>
+Trades/dia:<input id="cDay" type="number"><br>⏰ Operar das (h 0-23):<input id="cHStart" type="number">
+até (h):<input id="cHEnd" type="number">⏱ Stop no tempo (velas 5m):<input id="cTStop" type="number">
+🛑 Losses p/ freio:<input id="cLoss" type="number">Pausa do freio (min):<input id="cCool" type="number">
+<button class="btn" id="bSave">💾 SALVAR</button></div></div>
 <div id="tab-grafico" class="tab">
 <div style="display:flex;gap:8px;padding:6px"><select id="chSel" style="flex:1"></select>
 <button class="btn" id="bRefresh" style="width:auto;padding:8px 14px;margin:0">🔄</button></div>
 <div id="chartMain" style="height:260px"></div><div id="chartRsi" style="height:120px"></div>
 <div class="k" id="chMsg"></div></div>
-</div></div>
+</div>
 <script>
-var U='',P='',state=null,ch1=null,ch2=null,cs1=null,rs1=null,sync=false,cfgOn=false;
+var U='',P='',state=null,ch1=null,ch2=null,cs1=null,rs1=null,cfgOn=false;
 function $(i){return document.getElementById(i);}
-function qp(){return '?u='+encodeURIComponent(U)+'p='+encodeURIComponent(P);}
 function api(p,o){return fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o||{})}).then(function(r){return r.json();});}
 function boot(){$('login').style.display='none';$('app').style.display='block';poll();setInterval(poll,10000);}
 function poll(){fetch('/api/state?u='+encodeURIComponent(U)+'&p='+encodeURIComponent(P)).then(function(r){return r.json();}).then(function(s){if(s&&!s.err){state=s;render();}});}
 function fmt(n,d){return n==null?'—':(+n).toFixed(d==null?2:d);}
+function hhmm(t){return new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});}
 function render(){
  $('stStatus').textContent=state.run?'🟢 RODANDO':'🔴 PARADO';
  $('stStatus').style.background=state.run?'#1a5c1a':'#500';
@@ -150,6 +169,8 @@ function render(){
  $('kSaldo').textContent=fmt(state.bal)+' U';$('kEq').textContent=fmt(state.eq)+' U';
  var pnl=state.stats.usdt||0;var kp=$('kPnl');kp.textContent=(pnl>=0?'+':'')+fmt(pnl)+' U';kp.className='v '+(pnl>=0?'g':'r');
  $('kPos').textContent=state.pos.length+' / '+state.stats.w+'W '+state.stats.l+'L';
+ if(state.pause&&state.pause>Date.now()){$('kPause').innerHTML='<span class="y">🛑 FREIO ATIVO até '+hhmm(state.pause)+' — sem novas entradas</span>';}
+ else $('kPause').textContent='⏰ Janela: '+state.cfg.hourStart+'h às '+state.cfg.hourEnd+'h (BRT)';
  var h='';state.trades.slice(0,8).forEach(function(t){h+='<tr><td>'+t.sym+'</td><td class="'+(t.pnl>=0?'g':'r')+'">'+(t.pnl>=0?'+':'')+fmt(t.pnl)+'%</td><td>'+t.reason+'</td></tr>';});
  $('hTrades').innerHTML=state.trades.length?'<table><tr><th>Par</th><th>PnL</th><th>Motivo</th></tr>'+h+'</table>':'<span class="k">aguardando trades…</span>';
  var tb='<tr><th>Par</th><th>Preço</th><th>RSI</th><th>Estado</th></tr>';
@@ -161,17 +182,20 @@ function render(){
  $('hHist').innerHTML=state.trades.slice(0,10).map(function(t){return '<div>'+t.sym+' · <span class="'+(t.pnl>=0?'g':'r')+'">'+(t.pnl>=0?'+':'')+fmt(t.pnl)+'%</span> · '+t.reason+'</div>';}).join('')||'<span class="k">vazio</span>';
  $('logsMe').textContent=(state.logs||[]).join('\\n')||'—';
  $('logsSys').textContent=(state.sys||[]).join('\\n')||'—';
+ var cfg=state.cfg;
  if($('tab-cfg').classList.contains('on')&&!cfgOn){cfgOn=true;
-  $('c15').checked=!!state.cfg.m15;$('cPer').value=state.cfg.rsiPeriod;$('cBuy').value=state.cfg.rsiBuy;
-  $('cPump').value=state.cfg.rsiPump;$('cParc').value=state.cfg.rsiPartial;$('cTgt').value=state.cfg.rsiTarget;
-  $('cMax').value=state.cfg.maxPos;$('cVal').value=state.cfg.tradeValue;$('cWick').value=state.cfg.stopWickPct;$('cDay').value=state.cfg.maxTradesDay;}}
-function toggleRun(){api('/api/run?u='+U+'&p='+P,{on:!state.run}).then(poll);}
-function closePos(s){if(confirm('Fechar '+s+'?'))api('/api/close?u='+U+'&p='+P,{sym:s}).then(poll);}
-function saveCfg(){api('/api/cfg?u='+U+'&p='+P,{m15:$('c15').checked?1:0,rsiPeriod:+$('cPer').value,rsiBuy:+$('cBuy').value,rsiPump:+$('cPump').value,rsiPartial:+$('cParc').value,rsiTarget:+$('cTgt').value,maxPos:+$('cMax').value,tradeValue:+$('cVal').value,stopWickPct:+$('cWick').value,maxTradesDay:+$('cDay').value}).then(function(){alert('Salvo!');});}
+  $('c15').checked=!!cfg.m15;$('cPer').value=cfg.rsiPeriod;$('cBuy').value=cfg.rsiBuy;
+  $('cPump').value=cfg.rsiPump;$('cParc').value=cfg.rsiPartial;$('cTgt').value=cfg.rsiTarget;
+  $('cMax').value=cfg.maxPos;$('cVal').value=cfg.tradeValue;$('cWick').value=cfg.stopWickPct;$('cDay').value=cfg.maxTradesDay;
+  $('cHStart').value=cfg.hourStart;$('cHEnd').value=cfg.hourEnd;$('cTStop').value=cfg.timeStopBars;$('cLoss').value=cfg.lossStreak;$('cCool').value=cfg.coolDownMin;}}
+var A=function(){return '/api/run?u='+encodeURIComponent(U)+'&p='+encodeURIComponent(P);};
+function toggleRun(){api('/api/run?u='+encodeURIComponent(U)+'&p='+encodeURIComponent(P),{on:!state.run}).then(poll);}
+function closePos(s){if(confirm('Fechar '+s+'?'))api('/api/close?u='+encodeURIComponent(U)+'&p='+encodeURIComponent(P),{sym:s}).then(poll);}
+function saveCfg(){api('/api/cfg?u='+encodeURIComponent(U)+'&p='+encodeURIComponent(P),{m15:$('c15').checked?1:0,rsiPeriod:+$('cPer').value,rsiBuy:+$('cBuy').value,rsiPump:+$('cPump').value,rsiPartial:+$('cParc').value,rsiTarget:+$('cTgt').value,maxPos:+$('cMax').value,tradeValue:+$('cVal').value,stopWickPct:+$('cWick').value,maxTradesDay:+$('cDay').value,hourStart:+$('cHStart').value,hourEnd:+$('cHEnd').value,timeStopBars:+$('cTStop').value,lossStreak:+$('cLoss').value,coolDownMin:+$('cCool').value}).then(function(){alert('Salvo!');});}
 function loadLib(){return new Promise(function(res){if(window.LightweightCharts)return res();var s=document.createElement('script');s.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js';s.onload=res;document.head.appendChild(s);});}
-function openChart(){loadLib().then(function(){return fetch('/api/symbols');}).then(function(r){return r.json();}).then(function(j){$('chSel').innerHTML=j.symbols.map(function(s){return '<option>'+s+'</option>';}).join(''); drawChart();});}
+function openChart(){loadLib().then(function(){return fetch('/api/symbols');}).then(function(r){return r.json();}).then(function(j){$('chSel').innerHTML=j.symbols.map(function(s){return '<option>'+s+'</option>';}).join('');drawChart();});}
 function drawChart(){var sel=$('chSel');var sym=sel.value||'BTCUSDT';
- fetch('/api/chart?symbol='+sym+'&u='+U).then(function(r){return r.json();}).then(function(j){
+ fetch('/api/chart?symbol='+sym+'&u='+encodeURIComponent(U)).then(function(r){return r.json();}).then(function(j){
  $('chMsg').textContent=j.candles.length?sym+' • '+j.candles.length+' velas':'aguardando dados…';
  if(ch1){ch1.remove();ch2.remove();ch1=null;ch2=null;}
  if(!window.LightweightCharts||!j.candles.length)return;
@@ -201,7 +225,8 @@ document.addEventListener('DOMContentLoaded',function(){
  document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){document.querySelectorAll('nav button,.tab').forEach(function(x){x.classList.remove('on');});b.classList.add('on');$('tab-'+b.dataset.t).classList.add('on');if(b.dataset.t==='grafico')openChart();};});
  var sv=(localStorage.moneyai||'').split('|');if(sv.length===2&&sv[0]){U=sv[0];P=sv[1];boot();}
  $('posTb').addEventListener('click',function(e){if(e.target.tagName==='BUTTON')closePos(e.target.getAttribute('data-sym'));});});
-function lgin(novo){U=$('lu').value.trim();P=$('lp').value;
+function lgin(){var novo=this===document.getElementById('bNew');}
+function lginFn(novo){U=$('lu').value.trim();P=$('lp').value;
  api('/api/login',{u:U,p:P,novo:novo}).then(function(j){if(j.ok){localStorage.moneyai=U+'|'+P;boot();}else{$('lerr').textContent=j.err||'Erro';}});}
 </script></body></html>`;
 
@@ -216,17 +241,17 @@ http.createServer(async function(req,res){
   if(req.url.startsWith('/api/login')){const b=await body();if(!b.u||!b.p)return J({err:'preencha usuário e senha'});
    const u=b.u.trim();
    if(b.novo){if(DB.users[u])return J({err:'usuário já existe'});
-    DB.users[u]={p:b.p,cfg:Object.assign({},DEF),bal:10000,pos:{},trades:[],logs:[],run:0,stats:{w:0,l:0,usdt:0},tradesToday:0,tradesDay:''};
+    DB.users[u]={p:b.p,cfg:Object.assign({},DEF),bal:10000,pos:{},trades:[],logs:[],run:0,stats:{w:0,l:0,usdt:0},tradesToday:0,tradesDay:'',lossSeq:0,pauseUntil:0};
     save();return J({ok:1});}
    return (DB.users[u]&&DB.users[u].p===b.p)?J({ok:1}):J({err:'usuário/senha inválidos'});}
-  if(req.url.startsWith('/api/state')){const x=dbuser();if(!x)return J({err:'auth'});
+  if(req.url.startsWith('/api/state')){const x=AU();if(!x)return J({err:'auth'});
    const eq=x.bal+Object.keys(x.pos).reduce(function(s,k){return s+x.pos[k].qty*(M[k]?M[k].price:0);},0);
-   return J({run:x.run,cfg:x.cfg,bal:+x.bal.toFixed(2),eq:+eq.toFixed(2),stats:x.stats,
+   return J({run:x.run,cfg:CFG(x),bal:+x.bal.toFixed(2),eq:+eq.toFixed(2),stats:x.stats,pause:x.pauseUntil||0,
     pos:Object.keys(x.pos).map(function(k){var p=x.pos[k],m=M[k];return{sym:k,qty:p.qty,entry:p.entry,stop:p.stop,partial:p.partial,now:m?m.price:null,pnl:(m&&m.price)?+(((m.price/p.entry)-1)*100).toFixed(2):null};}),
     trades:(x.trades||[]).slice(-30).reverse(),logs:(x.logs||[]).slice(-40),sys:DB.sysLogs.slice(-40),
     mkt:PAIRS.map(function(s){return{sym:s,price:M[s]?M[s].price:null,rsi:M[s]?M[s].rsi:null};})});}
   if(req.url.startsWith('/api/cfg')){const x=AU();if(!x)return J({err:'auth'});const b=await body();
-   Object.keys(DEF).forEach(function(kk){if(b[kk]!==undefined)x.cfg[kk]=(kk==='m15')?(b[kk]?1:0):+b[kk];});save();return J({ok:1});}
+   Object.keys(DEF).forEach(function(kk){if(b[kk]!==undefined)x.cfg[kk]=(kk==='m15')?(b[kk]?1:0):+b[kk];});x.cfg=CFG(x);save();return J({ok:1});}
   if(req.url.startsWith('/api/run')){const x=AU();if(!x)return J({err:'auth'});const b=await body();x.run=b.on?1:0;ulog(q.get('u'),x.run?'▶ INICIADO':'⏹ PARADO');return J({ok:1});}
   if(req.url.startsWith('/api/close')){const x=AU();if(!x)return J({err:'auth'});const b=await body();if(x.pos[b.sym])sellPart(q.get('u'),x.pos[b.sym],1,'manual');return J({ok:1});}
   if(req.url.startsWith('/api/symbols'))return J({symbols:PAIRS.map(function(p){return p+'USDT';})});
