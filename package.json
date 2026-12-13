@@ -1,15 +1,11 @@
 {
   "name": "moneyai",
-  "version": "8.3.0",
-  "description": "Motor de trading automatizado MoneyAI",
+  "version": "8.4.0",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "engines": {
     "node": ">=18"
-  },
-  "dependencies": {
-    "express": "^4.21.2"
   }
 }
