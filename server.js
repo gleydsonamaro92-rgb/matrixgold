@@ -191,6 +191,7 @@ http.createServer(function(q,r){
  }).catch(function(e){try{jsend(r,500,{error:String(e&&e.message||e)})}catch(x){}})
 }).listen(PORT,()=>console.log('MoneyAI v8.5 no ar na porta '+PORT))
 
+
 /* ===== BLOCO 2A VAI LOGO ABAIXO DESTE COMENTÁRIO ===== */
 HTML=`<!DOCTYPE html><html lang=pt-BR><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>MoneyAI</title><style>
 *{box-sizing:border-box;margin:0;font-family:'Segoe UI',system-ui,sans-serif}
@@ -277,6 +278,74 @@ canvas{width:100%;display:block}
 </div></div>
 <div id=nav><button id=nb-home class=on onclick="pg('home')"><b>🏠</b>Início</button><button id=nb-merc onclick="pg('merc')"><b>📡</b>Mercado</button><button id=nb-cart onclick="pg('cart')"><b>💼</b>Carteira</button><button id=nb-logs onclick="pg('logs')"><b>📜</b>Logs</button></div>
 </div>
+<script>
+function $(i){return document.getElementById(i)}
+var TK=localStorage.mai_t||'',USER=localStorage.mai_u||'',TR=localStorage.mai_r||'',LD=false,RF=null,CFGF=false
+function auth(u,m,b){return fetch(u,{method:m||'POST',headers:{'Content-Type':'application/json',auth:TK},body:m=='GET'?undefined:JSON.stringify(b||{})})}
+function sh(x){$('fL').style.display=x?'block':'none';$('fR').style.display=x?'none':'block'}
+function pg(x){var k=['home','merc','cart','logs','set'],i
+for(i=0;i<k.length;i++)$('pg-'+k[i]).style.display=x==k[i]?'block':'none'
+var n=['home','merc','cart','logs'],j;for(j=0;j<n.length;j++)$('nb-'+n[j]).className=''
+var b=$('nb-'+x);if(b)b.className='on'}
+function clearSess(){TK='';USER='';TR='';localStorage.removeItem('mai_t');localStorage.removeItem('mai_u');localStorage.removeItem('mai_r')}
+function enter(){localStorage.mai_t=TK;localStorage.mai_u=USER;localStorage.mai_r=TR
+if(RF)clearInterval(RF)
+$('lg').style.display='none';$('app').style.display='block'
+$('wl').textContent='Bem-vindo, '+(TR?TR+' ':'')+USER+' 👋'
+pg('home');refresh();RF=setInterval(refresh,5000)}
+function doLogin(){$('msg').textContent='Entrando…'
+auth('/api/login','POST',{user:$('lU').value,pass:$('lP').value}).then(function(r){return r.json().then(function(j){if(!r.ok){$('msg').textContent=j.error||'Erro';return}
+TK=j.token;USER=j.user;TR=j.treat;enter()})}).catch(function(){$('msg').textContent='Falha de conexão.'})}
+function doReg(){$('msg').textContent='Criando conta…'
+auth('/api/register','POST',{treat:$('rT').value,user:$('rU').value,pass:$('rP').value}).then(function(r){return r.json().then(function(j){if(!r.ok){$('msg').textContent=j.error||'Erro';return}
+TK=j.token;USER=j.user;TR=j.treat;enter()})}).catch(function(){$('msg').textContent='Falha de conexão.'})}
+function logout(){clearSess()
+if(RF){clearInterval(RF);RF=null}
+$('app').style.display='none';$('lg').style.display='block';sh(1);$('msg').textContent=''}
+function go(u,m,b){auth(u,m||'POST',b).then(function(r){return r.json().then(function(j){if(!r.ok)alert(j.error||'Erro');refresh()})}).catch(function(e){alert(e)})}
+function fmt(n,d){n=+n||0;return n.toFixed(d==null?2:d)}
+function fp(p){p=+p;return p>=1000?p.toFixed(1):p>=100?p.toFixed(2):p>=1?p.toFixed(4):p.toPrecision(4)}
+function refresh(){auth('/api/state','GET').then(function(r){if(r.status==401){clearSess();$('app').style.display='none';$('lg').style.display='block';return}return r.json()}).then(function(j){if(!j)return;LD=j
+var i,q,s
+$('bRun').textContent=j.running?'RODANDO':'PARADO';$('bRun').style.color=j.running?'#34d399':'#f87171';$('bRun').style.borderColor=j.running?'#34d399':'#f87171'
+$('bEx').textContent=j.exchange.toUpperCase()
+$('cB').textContent=fmt(j.balance)
+$('cP').textContent=(j.pnl>=0?'+':'')+fmt(j.pnl);$('cP').className='v '+(j.pnl>=0?'win':'loss')
+$('cE').textContent=fmt(j.balance+j.invested)
+$('cX').textContent=j.positions.length+' / '+j.day.n
+$('kB').textContent=fmt(j.balance);$('kI').textContent=fmt(j.invested)
+s='';for(i=0;i<j.market.length;i++){q=j.market[i];s+=q.sym+' <b>'+fp(q.price)+'</b> <span style="color:'+(q.rsi<=30?'#34d399':q.rsi>=70?'#f87171':'#a78bfa')+'">RSI '+q.rsi+'</span> &nbsp;•&nbsp; '}
+if(s)$('tkI').innerHTML=s+s
+var w=j.wl.w,l=j.wl.l,t=w+l,pc=t?Math.round(w/t*100):0
+var inv=(j.balance+j.invested)?Math.round(j.invested/(j.balance+j.invested)*100):0
+$('gs').innerHTML='<div class=gc><div class=gg style="--c:#34d399;--p:'+pc+'"><div><b>'+pc+'%</b></div></div><div class=gl>WIN '+w+' / LOSS '+l+'</div></div><div class=gc><div class=gg style="--c:#22d3ee;--p:'+Math.min(100,Math.round(j.day.n/j.set.maxTrades*100))+'"><div><b>'+j.day.n+'</b></div></div><div class=gl>TRADES HOJE</div></div><div class=gc><div class=gg style="--c:#8b5cf6;--p:'+inv+'"><div><b>'+inv+'%</b></div></div><div class=gl>CARTEIRA INVESTIDA</div></div>'
+s='';for(i=0;i<j.positions.length;i++){q=j.positions[i];s+='<tr><td class=hot>'+q.sym+(q.partial?' <span class=bd style="font-size:.85em">50%</span>':'')+'</td><td>'+fp(q.entry)+'</td><td>'+fp(q.cur)+'</td><td class=mu>'+(q.stop?fp(q.stop):'—')+'</td><td class="'+(q.pnl>=0?'win':'loss')+'">'+(q.pnl>=0?'+':'')+q.pnl+'%</td><td><button class=b4 style="padding:4px 8px" onclick="closePos('+i+')">✕</button></td></tr>'}
+$('tP').innerHTML=s||'<tr><td colspan=6 class=mu>Nenhuma posição aberta.</td></tr>'
+s='';for(i=0;i<j.market.length;i++){q=j.market[i];s+='<tr><td class=hot>'+q.sym+'</td><td>'+fp(q.price)+'</td><td class="'+(q.rsi<=30?'win':q.rsi>=70?'loss':'mu')+'">'+q.rsi+'</td><td class=mu>'+(q.rsi<=30?'🟢 ARMADO':q.rsi>=70?'🔴 SOBRECOMPRADO':'⚪ NEUTRO')+'</td></tr>'}
+$('tM').innerHTML=s||'<tr><td colspan=4 class=mu>Aguardando dados…</td></tr>'
+s='';for(i=0;i<j.trades.length;i++){q=j.trades[i];s+='<tr><td class=mu>'+new Date(q.t).toLocaleTimeString()+'</td><td class=hot>'+q.sym+'</td><td class="'+(q.pnl>=0?'win':'loss')+'">'+(q.pnl>=0?'+':'')+fmt(q.pnl)+'</td><td class=mu>'+q.why+'</td></tr>'}
+$('tT').innerHTML=s||'<tr><td colspan=4 class=mu>Nenhuma operação ainda.</td></tr>'
+s='';var ts=j.trades.slice(0,30).reverse();for(i=0;i<ts.length;i++){q=ts[i];var h=Math.max(4,Math.min(60,Math.abs(q.pnl)/2+4));s+='<i class="'+(q.pnl<0?'n':'')+'" style="height:'+h+'px" title="'+q.sym+' '+(q.pnl>=0?'+':'')+q.pnl+' USDT"></i>'}
+$('bars').innerHTML=s||'<span class=mu>Sem operações.</span>'
+s='';for(i=0;i<j.logs.length;i++){q=j.logs[i];var c=q.l=='win'?'win':q.l=='loss'?'loss':q.l=='trade'?'hot':'mu';s+='<div class="'+c+'">['+new Date(q.t).toLocaleTimeString()+'] '+q.m+'</div>'}
+$('logs').innerHTML=s||'<div class=mu>Sem logs.</div>'
+if(!CFGF){CFGF=true;$('sSy').value=j.symbols||'';$('sEx').value=j.exchange;$('sUT').value=j.set.useTrend?1:0;$('sPr').value=j.set.rsiP;$('sBu').value=j.set.rsiBuy;$('sRH').value=j.set.rsiHalf;$('sRM').value=j.set.rsiMax;$('sSe').value=j.set.rsiSell;$('sSz').value=j.set.size;$('sSU').value=j.set.sizeUSDT||0;$('sMp').value=j.set.maxPos;$('sTp').value=j.set.top;$('sTP').value=j.set.tp;$('sSL').value=j.set.sl;$('sTd').value=j.set.maxTrades}
+drawEq(j)})}
+function closePos(i){if(LD&&LD.positions[i])go('/api/close','POST',{sym:LD.positions[i].sym})}
+function saveSet(){if(LD&&$('sEx').value!=LD.exchange)go('/api/exchange','POST',{exchange:$('sEx').value})
+go('/api/settings','POST',{symbols:$('sSy').value,rsiP:+$('sPr').value,rsiBuy:+$('sBu').value,rsiHalf:+$('sRH').value,rsiSell:+$('sSe').value,rsiMax:+$('sRM').value,useTrend:+$('sUT').value,size:+$('sSz').value,sizeUSDT:+$('sSU').value,maxPos:+$('sMp').value,tp:+$('sTP').value,sl:+$('sSL').value,maxTrades:+$('sTd').value,top:+$('sTp').value})}
+function drawEq(j){var cv=$('eqC');if(!cv)return;var W=cv.offsetWidth||300,H=150;cv.width=W*2;cv.height=H*2;var x=cv.getContext('2d');x.scale(2,2);x.clearRect(0,0,W,H)
+var d=j.eq||[];if(d.length<2){x.fillStyle='#7c6a94';x.font='12px Segoe UI';x.fillText(d.length?'Aguardando mais ciclos…':'Inicie o robô para começar 🚀',12,H/2);return}
+var mn=Infinity,mx=-Infinity,i;for(i=0;i<d.length;i++){if(d[i].v<mn)mn=d[i].v;if(d[i].v>mx)mx=d[i].v}
+if(mx<=mn)mx=mn+1
+x.beginPath();for(i=0;i<d.length;i++){var px=10+(W-20)*i/(d.length-1),py=10+(H-20)*(1-(d[i].v-mn)/(mx-mn));i?x.lineTo(px,py):x.moveTo(px,py)}
+x.strokeStyle='#ff2e88';x.lineWidth=2;x.stroke()
+x.lineTo(W-10,H-10);x.lineTo(10,H-10);x.closePath()
+var g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'rgba(255,46,136,.35)');g.addColorStop(1,'rgba(255,46,136,0)');x.fillStyle=g;x.fill()
+x.fillStyle='#a78bfa';x.font='11px Segoe UI';x.fillText(fmt(mn)+' USDT',10,H-4);x.fillText(fmt(mx)+' USDT',10,12)}
+if(TK){auth('/api/state','GET').then(function(r){if(r.ok)enter();else clearSess()}).catch(function(){})}else clearSess()
+</script></body></html>`
+runScan()
 
 <!-- BLOCO 3 VAI LOGO ABAIXO DESTE COMENTÁRIO -->
 <script>
