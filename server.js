@@ -1,5 +1,5 @@
 'use strict'
-const express=require('express'),fs=require('fs'),path=require('path'),crypto=require('crypto')
+const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto')
 const PORT=process.env.PORT||3000,FILE=path.join(__dirname,'data.json')
 const FEE=0.001,CYCLE=300000,SCAN_MS=3600000
 const BIN='https://api.binance.com',OKX='https://www.okx.com'
@@ -56,7 +56,7 @@ async function tick(sym){try{
  const cl=await closes(sym)
  if(!Array.isArray(cl)||cl.length<S.set.rsiP+2)return
  const price=cl[cl.length-1],r=rsiV(cl,S.set.rsiP)
- if(r!=null)MK[sym]={price,rsi:+r.toFixed(1),hist:cl.slice(-40)}
+ if(r!=null)MK[sym]={price,rsi:+r.toFixed(1)}
  if(S.day.d!==today())S.day={d:today(),n:0}
  const P=S.positions[sym]
  if(!P&&r!=null&&r<=S.set.rsiBuy){
@@ -93,62 +93,77 @@ function startBot(){if(S.running)return
 function stopBot(){S.running=false;clearInterval(cT);clearInterval(sT);cT=sT=null;lg('info','Robô parado.')}
 if(S.running){cT=setInterval(cycle,CYCLE);sT=setInterval(runScan,SCAN_MS);cycle()}
 
-/* ===== API + LOGIN/CADASTRO ===== */
-const app=express();app.use(express.json())
+/* ===== API NATIVA (sem express, zero dependências) ===== */
 const SESS={},mkH=(p,s)=>crypto.scryptSync(String(p),s,32).toString('hex')
-app.use((q,r,n)=>{const o=q.originalUrl||q.url
- if(o==='/api/login'||o==='/api/register')return n()
- if(o.indexOf('/api/')!==0)return n()
- const t=q.headers['auth'],u=t&&SESS[t]
- if(!u)return r.status(401).json({error:'Não autenticado.'})
- q.user=u;n()})
-app.post('/api/login',(q,r)=>{const b=q.body||{},u=(b.user||'').trim(),U=S.users[u]
- if(!U||mkH(b.pass||'',U.salt)!==U.hash)return r.status(400).json({error:'Usuário ou senha inválidos.'})
- const t=crypto.randomBytes(24).toString('hex');SESS[t]=u
- r.json({ok:1,token:t,user:u,treat:U.treat||''})})
-app.post('/api/register',(q,r)=>{const b=q.body||{},u=(b.user||'').trim(),p=b.pass||''
- if(u.length<2)return r.status(400).json({error:'Usuário: mínimo 2 caracteres.'})
- if(p.length<3)return r.status(400).json({error:'Senha: mínimo 3 caracteres.'})
- if(S.users[u])return r.status(400).json({error:'Usuário já existe.'})
- const s=crypto.randomBytes(8).toString('hex')
- S.users[u]={salt:s,hash:mkH(p,s),treat:b.treat||''};save()
- const t=crypto.randomBytes(24).toString('hex');SESS[t]=u
- r.json({ok:1,token:t,user:u,treat:b.treat||''})})
-app.get('/api/state',(q,r)=>r.json({
+function jsend(r,c,o){r.writeHead(c,{'Content-Type':'application/json; charset=utf-8'});r.end(JSON.stringify(o))}
+function rbody(q){return new Promise((ok,no)=>{let d='';q.on('data',c=>{d+=c});q.on('end',()=>{try{ok(d?JSON.parse(d):{})}catch(e){no(e)}});q.on('error',no)})}
+function state(){return{
  exchange:S.exchange,running:S.running,symbols:S.symbols,set:S.set,
  balance:+S.balance.toFixed(2),pnl:+S.trades.reduce((a,t)=>a+t.pnl,0).toFixed(2),day:S.day,
  invested:+Object.keys(S.positions).reduce((a,k)=>a+S.positions[k].inv,0).toFixed(2),
  eq:S.eq,wl:{w:S.trades.filter(t=>t.pnl>0).length,l:S.trades.filter(t=>t.pnl<=0).length},
  positions:Object.keys(S.positions).map(sym=>{const p=S.positions[sym],cur=(MK[sym]&&MK[sym].price)||p.entry
   return{sym,entry:p.entry,cur,pnl:+((cur-p.entry)/p.entry*100).toFixed(2),t:p.t}}),
- market:Object.keys(MK).map(sym=>({sym,price:MK[sym].price,rsi:MK[sym].rsi,hist:MK[sym].hist||[]})),
- trades:S.trades.slice(-80).reverse(),logs:logs.slice(-100).reverse()}))
-app.post('/api/start',(q,r)=>{startBot();save();r.json({ok:1})})
-app.post('/api/stop',(q,r)=>{stopBot();save();r.json({ok:1})})
-app.post('/api/scan',(q,r)=>{runScan();r.json({ok:1})})
-app.post('/api/exchange',(q,r)=>{const e=(q.body||{}).exchange
- if(!['binance','okx'].includes(e))return r.status(400).json({error:'Exchange inválida.'})
- if(Object.keys(S.positions).length)return r.status(400).json({error:'Feche as posições antes de trocar.'})
- S.exchange=e;S.scanned=[];Object.keys(MK).forEach(k=>{delete MK[k]})
- runScan();save();r.json({ok:1})})
-app.post('/api/close',(q,r)=>{const sym=(q.body||{}).sym,P=S.positions[sym]
- if(!P)return r.status(400).json({error:'Sem posição em '+sym})
- exitPos(sym,(MK[sym]&&MK[sym].price)||P.entry,'manual');r.json({ok:1})})
-app.post('/api/reset',(q,r)=>{S.balance=S.start;S.positions={};S.trades=[];S.eq=[];S.day={d:today(),n:0}
- save();lg('aviso','Simulação reiniciada.');r.json({ok:1})})
-app.post('/api/settings',(q,r)=>{const b=q.body||{},t=S.set,num=(v,a,z)=>typeof v==='number'&&isFinite(v)&&v>=a&&v<=z
- if(typeof b.symbols==='string')S.symbols=b.symbols.trim()
- if(num(b.rsiP,2,50))t.rsiP=Math.round(b.rsiP)
- if(num(b.rsiBuy,5,50))t.rsiBuy=b.rsiBuy
- if(num(b.rsiSell,50,95))t.rsiSell=b.rsiSell
- if(num(b.size,1,100))t.size=b.size
- if(num(b.sizeUSDT,0,10000))t.sizeUSDT=b.sizeUSDT
- if(num(b.maxPos,1,20))t.maxPos=Math.round(b.maxPos)
- if(num(b.tp,0,100))t.tp=b.tp
- if(num(b.sl,0,50))t.sl=b.sl
- if(num(b.maxTrades,1,500))t.maxTrades=Math.round(b.maxTrades)
- if(num(b.top,5,100))t.top=Math.round(b.top)
- save();lg('info','Configurações salvas.');r.json({ok:1})})
+ market:Object.keys(MK).map(sym=>({sym,price:MK[sym].price,rsi:MK[sym].rsi})),
+ trades:S.trades.slice(-80).reverse(),logs:logs.slice(-100).reverse()}}
+const ROUTES={
+ 'POST /api/login':function(q,r,b){const u=(b.user||'').trim(),U=S.users[u]
+  if(!U||mkH(b.pass||'',U.salt)!==U.hash)return jsend(r,400,{error:'Usuário ou senha inválidos.'})
+  const t=crypto.randomBytes(24).toString('hex');SESS[t]=u
+  jsend(r,200,{ok:1,token:t,user:u,treat:U.treat||''})},
+ 'POST /api/register':function(q,r,b){const u=(b.user||'').trim(),p=b.pass||''
+  if(u.length<2)return jsend(r,400,{error:'Usuário: mínimo 2 caracteres.'})
+  if(p.length<3)return jsend(r,400,{error:'Senha: mínimo 3 caracteres.'})
+  if(S.users[u])return jsend(r,400,{error:'Usuário já existe.'})
+  const s=crypto.randomBytes(8).toString('hex')
+  S.users[u]={salt:s,hash:mkH(p,s),treat:b.treat||''};save()
+  const t=crypto.randomBytes(24).toString('hex');SESS[t]=u
+  jsend(r,200,{ok:1,token:t,user:u,treat:b.treat||''})},
+ 'GET /api/state':function(q,r){jsend(r,200,state())},
+ 'POST /api/start':function(q,r){startBot();save();jsend(r,200,{ok:1})},
+ 'POST /api/stop':function(q,r){stopBot();save();jsend(r,200,{ok:1})},
+ 'POST /api/scan':function(q,r){runScan();jsend(r,200,{ok:1})},
+ 'POST /api/exchange':function(q,r,b){const e=b.exchange
+  if(!['binance','okx'].includes(e))return jsend(r,400,{error:'Exchange inválida.'})
+  if(Object.keys(S.positions).length)return jsend(r,400,{error:'Feche as posições antes de trocar.'})
+  S.exchange=e;S.scanned=[];Object.keys(MK).forEach(k=>{delete MK[k]})
+  runScan();save();jsend(r,200,{ok:1})},
+ 'POST /api/close':function(q,r,b){const P=S.positions[b.sym]
+  if(!P)return jsend(r,400,{error:'Sem posição em '+(b.sym||'?')})
+  exitPos(b.sym,(MK[b.sym]&&MK[b.sym].price)||P.entry,'manual');jsend(r,200,{ok:1})},
+ 'POST /api/reset':function(q,r){S.balance=S.start;S.positions={};S.trades=[];S.eq=[];S.day={d:today(),n:0}
+  save();lg('aviso','Simulação reiniciada.');jsend(r,200,{ok:1})},
+ 'POST /api/settings':function(q,r,b){const t=S.set,num=(v,a,z)=>typeof v==='number'&&isFinite(v)&&v>=a&&v<=z
+  if(typeof b.symbols==='string')S.symbols=b.symbols.trim()
+  if(num(b.rsiP,2,50))t.rsiP=Math.round(b.rsiP)
+  if(num(b.rsiBuy,5,50))t.rsiBuy=b.rsiBuy
+  if(num(b.rsiSell,50,95))t.rsiSell=b.rsiSell
+  if(num(b.size,1,100))t.size=b.size
+  if(num(b.sizeUSDT,0,10000))t.sizeUSDT=b.sizeUSDT
+  if(num(b.maxPos,1,20))t.maxPos=Math.round(b.maxPos)
+  if(num(b.tp,0,100))t.tp=b.tp
+  if(num(b.sl,0,50))t.sl=b.sl
+  if(num(b.maxTrades,1,500))t.maxTrades=Math.round(b.maxTrades)
+  if(num(b.top,5,100))t.top=Math.round(b.top)
+  save();lg('info','Configurações salvas.');jsend(r,200,{ok:1})}}
+const AUTHLESS={'POST /api/login':1,'POST /api/register':1}
+let HTML=''
+http.createServer(function(q,r){
+ q.on('error',function(){});r.on('error',function(){})
+ const u=(q.url||'/').split('?')[0],key=q.method+' '+u
+ Promise.resolve().then(async function(){
+  if(q.method==='GET'&&u==='/'){r.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});r.end(HTML);return}
+  if(u.indexOf('/api/')!==0){r.writeHead(404);r.end('404');return}
+  const fn=ROUTES[key]
+  if(!fn){jsend(r,404,{error:'Rota inexistente.'});return}
+  if(!AUTHLESS[key]){const t=q.headers['auth'],us=t&&SESS[t]
+   if(!us){jsend(r,401,{error:'Não autenticado.'});return}}
+  const b=q.method==='POST'?await rbody(q):{}
+  fn(q,r,b)
+ }).catch(function(e){try{jsend(r,500,{error:String(e&&e.message||e)})}catch(x){}})
+}).listen(PORT,()=>console.log('MoneyAI no ar na porta '+PORT))
+
+/* ===== PARTE 2A VAI LOGO ABAIXO DESTE COMENTÁRIO ===== */
 
 /* ===== PARTE 2A VAI LOGO ABAIXO DESTE COMENTÁRIO ===== */
 const HTML=`<!DOCTYPE html><html lang=pt-BR><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>MoneyAI</title><style>
