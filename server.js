@@ -164,8 +164,6 @@ http.createServer(function(q,r){
 }).listen(PORT,()=>console.log('MoneyAI no ar na porta '+PORT))
 
 /* ===== PARTE 2A VAI LOGO ABAIXO DESTE COMENTÁRIO ===== */
-
-/* ===== PARTE 2A VAI LOGO ABAIXO DESTE COMENTÁRIO ===== */
 const HTML=`<!DOCTYPE html><html lang=pt-BR><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>MoneyAI</title><style>
 *{box-sizing:border-box;margin:0;font-family:'Segoe UI',system-ui,sans-serif}
 body{background:radial-gradient(1000px 500px at 15% -10%,#2a0a3d,#0a0a14),radial-gradient(800px 400px at 90% 110%,#1a2a5c,#0a0a14);color:#f3e8ff;padding:12px 12px 72px;max-width:1000px;margin:auto}
