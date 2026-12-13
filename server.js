@@ -4,7 +4,7 @@ const PORT=process.env.PORT||3000;
 const FILE='data.json';
 let DB={users:{},events:[],sysLogs:[]};
 try{const d=JSON.parse(fs.readFileSync(FILE,'utf8'));DB={users:d.users||{},events:d.events||[],sysLogs:d.sysLogs||[]};}catch(e){}
-if(!DB.users)DB.users={};if(!DB.events)DB.events=[];if(!DB.sysLogs)DB.sysLogs=[];DB.events=DB.events||[];
+if(!DB.users)DB.users={};if(!DB.events)DB.events=[];if(!DB.sysLogs)DB.sysLogs=[];
 function save(){clearTimeout(save.t);save.t=setTimeout(function(){try{fs.writeFileSync(FILE,JSON.stringify(DB));}catch(e){}},500);}
 const now=()=>new Date().toLocaleTimeString('pt-BR');
 function slog(m){DB.sysLogs.push('['+now()+'] '+m);if(DB.sysLogs.length>140)DB.sysLogs.splice(0,100);save();}
@@ -54,7 +54,7 @@ function sellPart(u,pos,frac,reason){const us=DB.users[u],m=M[pos.sym];if(!us||!
   if(pnl>=0){us.stats.w++;us.lossSeq=0;}
   else{us.stats.l++;us.lossSeq=(us.lossSeq||0)+1;
    if(us.lossSeq>=cfg.lossStreak){us.pauseUntil=Date.now()+cfg.coolDownMin*60000;
-    ulog(u,'🛑 FREIO: '+us.lossSeq+' losses seguidos. Pausa até '+new Date(Date.now()+cfg.coolDownMin*60000).toLocaleTimeString('pt-BR')+' ('+cfg.coolDownMin+' min)');us.lossSeq=0;}}
+    ulog(u,'🛑 FREIO: '+us.lossSeq+' losses seguidos. Pausa de '+cfg.coolDownMin+' min');us.lossSeq=0;}}
   delete us.pos[pos.sym];}
  else pos.partial=true;
  save();}
@@ -100,40 +100,54 @@ async function tick(){const t0=Date.now();
  slog('ciclo OK ('+PAIRS.length+' pares)');save();}
 setTimeout(tick,3000);setInterval(tick,60000);
 
+const logo=(id)=>`<svg viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g${id}" x1="16" y1="78" x2="82" y2="20" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#00e5ff"/><stop offset="1" stop-color="#00ffa3"/></linearGradient></defs><circle cx="48" cy="48" r="40" fill="none" stroke="#12305c" stroke-width="1" opacity=".6"/><circle cx="48" cy="48" r="27" fill="none" stroke="#12305c" stroke-width="1" opacity=".4"/><path d="M22 76 L22 36 L48 60 L76 24" fill="none" stroke="url(#g${id})" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M76 24 L68 38 M76 24 L62 30" fill="none" stroke="url(#g${id})" stroke-width="5" stroke-linecap="round"/><circle cx="22" cy="76" r="4.5" fill="url(#g${id})"/><circle cx="22" cy="36" r="4.5" fill="url(#g${id})"/><circle cx="48" cy="60" r="4.5" fill="url(#g${id})"/><circle cx="76" cy="24" r="5" fill="url(#g${id})"/><line x1="76" y1="24" x2="88" y2="14" stroke="url(#g${id})" stroke-width="1.4" opacity=".7"/><circle cx="88" cy="14" r="2.2" fill="#00ffa3"/><line x1="48" y1="60" x2="36" y2="82" stroke="url(#g${id})" stroke-width="1.4" opacity=".45"/><circle cx="36" cy="82" r="2.2" fill="#00e5ff"/><line x1="22" y1="36" x2="14" y2="22" stroke="url(#g${id})" stroke-width="1.4" opacity=".45"/><circle cx="14" cy="22" r="2.2" fill="#00e5ff"/></svg>`;
+
 const PAGE=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MoneyAI</title><style>
-*{box-sizing:border-box;margin:0}body{font-family:system-ui;background:#141422;color:#eee}
-header{padding:10px;background:#1c2233;display:flex;justify-content:space-between}
-.pill{padding:2px 10px;border-radius:12px;font-size:12px;background:#500}
-nav{display:flex;background:#1c2233}nav button{flex:1;padding:10px 0;background:none;border:none;color:#889;font-size:20px}
-nav button.on{color:#7c4dff;border-bottom:2px solid #7c4dff}
+*{box-sizing:border-box;margin:0}body{font-family:system-ui;background:#081226;color:#dbe6ff;background-image:radial-gradient(circle at 18% 0%,rgba(0,229,255,.06),transparent 45%),repeating-radial-gradient(circle at 18% 0%,rgba(0,229,255,.045) 0px,rgba(0,229,255,.045) 1px,transparent 1px,transparent 46px)}
+header{padding:10px 14px;background:#0c1930;display:flex;align-items:center;gap:10px;border-bottom:1px solid #142440}
+header b{font-size:16px;flex:1}
+.hlogo svg{width:26px;height:26px;display:block}
+.pill{padding:2px 10px;border-radius:12px;font-size:12px;background:#3a1220;color:#ff8a8a}
+.pill.on{background:#0c2a14;color:#39ffa1}
+nav{display:flex;background:#0c1930;border-bottom:1px solid #142440}nav button{flex:1;padding:10px 0;background:none;border:none;color:#5b6c92;font-size:20px;cursor:pointer}
+nav button.on{color:#00e5ff;border-bottom:2px solid #00ffa3;text-shadow:0 0 12px rgba(0,229,255,.5)}
 .tab{display:none;padding:10px}.tab.on{display:block}
-.card{background:#1c2233;border-radius:10px;padding:12px;margin-bottom:10px}
-.k{font-size:11px;color:#889}.v{font-size:17px;font-weight:700}
-table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;border-bottom:1px solid #262f4a;text-align:left}
-.g{color:#4caf50}.r{color:#ef5350}.y{color:#ffb300}
-input,select{width:100%;padding:8px;margin:4px 0;border-radius:8px;border:1px solid #2a3350;background:#0e0e1a;color:#eee}
-.btn{background:#7c4dff;color:#fff;border:none;border-radius:10px;padding:12px;font-size:15px;width:100%;margin-top:6px;cursor:pointer}
-.log{font-family:monospace;font-size:11px;white-space:pre-wrap;max-height:260px;overflow:auto;color:#a8b2d0}
+.card{background:#0d1a33;border:1px solid #1a2a4a;border-radius:14px;padding:12px;margin-bottom:10px;box-shadow:0 0 18px rgba(0,229,255,.05)}
+.k{font-size:11px;color:#7385ad}.v{font-size:17px;font-weight:700}
+.y{color:#ffb300}.g{color:#00ffa3}.r{color:#ff5b6e}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;border-bottom:1px solid #162440;text-align:left}
+input,select{width:100%;padding:9px;margin:4px 0;border-radius:10px;border:1px solid #23355c;background:#060d1d;color:#dbe6ff}
+input:focus,select:focus{outline:none;border-color:#00e5ff;box-shadow:0 0 8px rgba(0,229,255,.25)}
+.btn{background:linear-gradient(135deg,#00e5ff,#00ffa3);color:#04263b;border:none;border-radius:12px;padding:12px;font-size:15px;font-weight:700;width:100%;margin-top:8px;cursor:pointer;box-shadow:0 0 14px rgba(0,229,255,.25)}
+.btn.alt{background:#101d38;color:#00e5ff;border:1px solid #2a4a80;box-shadow:none}
+.log{font-family:monospace;font-size:11px;white-space:pre-wrap;max-height:260px;overflow:auto;color:#9fb2d8}
+.loginbox{max-width:400px;margin:40px auto;background:#0d1a33;border:1px solid #1a2a4a;border-radius:20px;padding:26px;box-shadow:0 0 30px rgba(0,229,255,.08)}
+.loginbox .logo svg{width:72px;height:72px;margin:0 auto 8px;display:block;filter:drop-shadow(0 0 10px rgba(0,229,255,.4))}
+.loginbox h2{text-align:center;letter-spacing:.5px}
+.loginbox .tag{text-align:center;color:#7385ad;font-size:12px;margin:4px 0 14px}
+#lerr{text-align:center}
+@media(max-width:760px){.grid4{grid-template-columns:1fr 1fr !important}}
 </style></head><body>
-<div id="login" style="max-width:400px;margin:60px auto" class="card">
-<h2>💰 MoneyAI</h2>
-<input id="lu" placeholder="usuário"><input id="lp" type="password" placeholder="senha">
+<div id="login" class="loginbox">
+<div class="logo">${logo('a')}</div>
+<h2>MoneyAI</h2><p class="tag">Inteligência artificial aplicada ao mercado</p>
+<input id="lu" placeholder="Usuário"><input id="lp" type="password" placeholder="Senha">
 <button class="btn" id="bLog">ENTRAR</button>
-<button class="btn" id="bNew" style="background:#26a69a">CRIAR CONTA</button>
+<button class="btn alt" id="bNew">CRIAR CONTA</button>
 <p id="lerr" class="y"></p></div>
 <div id="app" style="display:none">
-<header><b>💰 MoneyAI</b><span id="stStatus" class="pill">PARADO</span></header>
+<header><span class="hlogo">${logo('b')}</span><b>MoneyAI</b><span id="stStatus" class="pill">PARADO</span></header>
 <nav><button class="on" data-t="home">🏠</button><button data-t="mkt">📡</button><button data-t="carteira">💼</button><button data-t="logs">📜</button><button data-t="cfg">⚙️</button><button data-t="grafico">📈</button></nav>
 <div id="tab-home" class="tab on">
-<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">
+<div class="grid4" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">
 <div class="card"><div class="k">SALDO LIVRE</div><div class="v" id="kSaldo">—</div></div>
 <div class="card"><div class="k">PATRIMÔNIO</div><div class="v" id="kEq">—</div></div>
 <div class="card"><div class="k">PNL TOTAL (U)</div><div class="v" id="kPnl">—</div></div>
 <div class="card"><div class="k">POS. / STATS</div><div class="v" id="kPos">—</div></div></div>
 <div class="k" id="kPause" style="padding:4px 2px"></div>
 <button class="btn" id="btnRun">▶ INICIAR</button>
-<div class="card"><b>📋 Últimas operações</b><div id="hTrades"></div></div></div>
-<div id="tab-mkt" class="tab"><table id="mktTb"></table></div>
+<div class="card"><b>📋 Últimas operações</b><div id="hTrades">—</div></div></div>
+<div id="tab-mkt" class="tab"><div class="card"><table id="mktTb"></table></div></div>
 <div id="tab-carteira" class="tab"><div class="card"><b> Posições</b><table id="posTb"></table></div>
 <div class="card"><b> Histórico</b><div id="hHist"></div></div></div>
 <div id="tab-logs" class="tab"><div class="card"><b>📜 Meus eventos</b><div id="logsMe" class="log"></div></div>
@@ -154,6 +168,7 @@ até (h):<input id="cHEnd" type="number">⏱ Stop no tempo (velas 5m):<input id=
 <div id="chartMain" style="height:260px"></div><div id="chartRsi" style="height:120px"></div>
 <div class="k" id="chMsg"></div></div>
 </div>
+</div>
 <script>
 var U='',P='',state=null,ch1=null,ch2=null,cs1=null,rs1=null,cfgOn=false;
 function $(i){return document.getElementById(i);}
@@ -164,7 +179,7 @@ function fmt(n,d){return n==null?'—':(+n).toFixed(d==null?2:d);}
 function hhmm(t){return new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});}
 function render(){
  $('stStatus').textContent=state.run?'🟢 RODANDO':'🔴 PARADO';
- $('stStatus').style.background=state.run?'#1a5c1a':'#500';
+ $('stStatus').className='pill'+(state.run?' on':'');
  $('btnRun').textContent=state.run?'⏹ PARAR':'▶ INICIAR';
  $('kSaldo').textContent=fmt(state.bal)+' U';$('kEq').textContent=fmt(state.eq)+' U';
  var pnl=state.stats.usdt||0;var kp=$('kPnl');kp.textContent=(pnl>=0?'+':'')+fmt(pnl)+' U';kp.className='v '+(pnl>=0?'g':'r');
@@ -188,10 +203,13 @@ function render(){
   $('cPump').value=cfg.rsiPump;$('cParc').value=cfg.rsiPartial;$('cTgt').value=cfg.rsiTarget;
   $('cMax').value=cfg.maxPos;$('cVal').value=cfg.tradeValue;$('cWick').value=cfg.stopWickPct;$('cDay').value=cfg.maxTradesDay;
   $('cHStart').value=cfg.hourStart;$('cHEnd').value=cfg.hourEnd;$('cTStop').value=cfg.timeStopBars;$('cLoss').value=cfg.lossStreak;$('cCool').value=cfg.coolDownMin;}}
-var A=function(){return '/api/run?u='+encodeURIComponent(U)+'&p='+encodeURIComponent(P);};
 function toggleRun(){api('/api/run?u='+encodeURIComponent(U)+'&p='+encodeURIComponent(P),{on:!state.run}).then(poll);}
 function closePos(s){if(confirm('Fechar '+s+'?'))api('/api/close?u='+encodeURIComponent(U)+'&p='+encodeURIComponent(P),{sym:s}).then(poll);}
 function saveCfg(){api('/api/cfg?u='+encodeURIComponent(U)+'&p='+encodeURIComponent(P),{m15:$('c15').checked?1:0,rsiPeriod:+$('cPer').value,rsiBuy:+$('cBuy').value,rsiPump:+$('cPump').value,rsiPartial:+$('cParc').value,rsiTarget:+$('cTgt').value,maxPos:+$('cMax').value,tradeValue:+$('cVal').value,stopWickPct:+$('cWick').value,maxTradesDay:+$('cDay').value,hourStart:+$('cHStart').value,hourEnd:+$('cHEnd').value,timeStopBars:+$('cTStop').value,lossStreak:+$('cLoss').value,coolDownMin:+$('cCool').value}).then(function(){alert('Salvo!');});}
+function lgin(novo){U=$('lu').value.trim();P=$('lp').value;
+ api('/api/login',{u:U,p:P,novo:novo}).then(function(j){
+  if(j.ok){localStorage.moneyai=U+'|'+P;boot();}
+  else{$('lerr').textContent=j.err||'Erro de conexão';}});}
 function loadLib(){return new Promise(function(res){if(window.LightweightCharts)return res();var s=document.createElement('script');s.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js';s.onload=res;document.head.appendChild(s);});}
 function openChart(){loadLib().then(function(){return fetch('/api/symbols');}).then(function(r){return r.json();}).then(function(j){$('chSel').innerHTML=j.symbols.map(function(s){return '<option>'+s+'</option>';}).join('');drawChart();});}
 function drawChart(){var sel=$('chSel');var sym=sel.value||'BTCUSDT';
@@ -199,21 +217,21 @@ function drawChart(){var sel=$('chSel');var sym=sel.value||'BTCUSDT';
  $('chMsg').textContent=j.candles.length?sym+' • '+j.candles.length+' velas':'aguardando dados…';
  if(ch1){ch1.remove();ch2.remove();ch1=null;ch2=null;}
  if(!window.LightweightCharts||!j.candles.length)return;
- var dark={layout:{background:{color:'#141422'},textColor:'#ccc'},grid:{vertLines:{color:'#1e1e30'},horzLines:{color:'#1e1e30'}}};
+ var dark={layout:{background:{color:'#081226'},textColor:'#9fb2d8'},grid:{vertLines:{color:'#13213c'},horzLines:{color:'#13213c'}}};
  ch1=LightweightCharts.createChart($('chartMain'),Object.assign({height:260,timeScale:{timeVisible:true}},dark));
- cs1=ch1.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350'});
+ cs1=ch1.addCandlestickSeries({upColor:'#00ffa3',downColor:'#ff5b6e',wickUpColor:'#00b36b',wickDownColor:'#b23848'});
  var data=j.candles.map(function(c){return{time:Math.floor(c.time/1000),open:c.open,high:c.high,low:c.low,close:c.close};});
  cs1.setData(data);
  ch2=LightweightCharts.createChart($('chartRsi'),Object.assign({height:120},dark));
- rs1=ch2.addLineSeries({color:'#b39ddb',lineWidth:2,priceLineVisible:false,lastValueVisible:false,autoscaleInfoProvider:function(){return{priceRange:{minValue:0,maxValue:100};};}});
+ rs1=ch2.addLineSeries({color:'#00e5ff',lineWidth:2,priceLineVisible:false,lastValueVisible:false,autoscaleInfoProvider:function(){return{priceRange:{minValue:0,maxValue:100};};}});
  rs1.setData(j.candles.filter(function(c){return c.rsi!=null;}).map(function(c){return{time:Math.floor(c.time/1000),value:c.rsi};}));
- [20,50,75].forEach(function(v){rs1.createPriceLine({price:v,color:'#555',lineWidth:1,lineStyle:2});});
+ [20,50,75].forEach(function(v){rs1.createPriceLine({price:v,color:'#3a4a6e',lineWidth:1,lineStyle:2});});
  var ts=data.map(function(d){return d.time;});var mk=[];
  j.events.forEach(function(e){var t=Math.floor(e.t/1000);var t2=ts.filter(function(x){return x<=t;}).pop()||ts[0];
   var s=(e.pnl==null?'':(e.pnl>=0?' +':' ')+e.pnl+'%');
-  if(e.type==='buy')mk.push({time:t2,position:'belowBar',shape:'arrowUp',color:'#4caf50',text:'COMPRA'});
+  if(e.type==='buy')mk.push({time:t2,position:'belowBar',shape:'arrowUp',color:'#00ffa3',text:'COMPRA'});
   else if(e.type==='partial')mk.push({time:t2,position:'aboveBar',shape:'circle',color:'#ffb300',text:'50%'+s});
-  else mk.push({time:t2,position:'aboveBar',shape:'arrowDown',color:(e.pnl>=0?'#4caf50':'#ef5350'),text:(e.type==='stop'?'STOP ':'')+(e.pnl>=0?'WIN':'LOSS')+s});});
+  else mk.push({time:t2,position:'aboveBar',shape:'arrowDown',color:(e.pnl>=0?'#00ffa3':'#ff5b6e'),text:(e.type==='stop'?'STOP ':'')+(e.pnl>=0?'WIN':'LOSS')+s});});
  cs1.setMarkers(mk.sort(function(a,b){return a.time-b.time;}));
  var lock=false;
  ch1.timeScale().subscribeVisibleLogicalRangeChange(function(r){if(lock||!r||!ch2)return;lock=true;ch2.timeScale().setVisibleLogicalRange(r);lock=false;});
@@ -222,12 +240,11 @@ document.addEventListener('DOMContentLoaded',function(){
  $('bLog').onclick=function(){lgin(false);};$('bNew').onclick=function(){lgin(true);};
  $('btnRun').onclick=toggleRun;$('bSave').onclick=saveCfg;
  $('bRefresh').onclick=drawChart;$('chSel').onchange=drawChart;
+ $('lu').onkeydown=function(e){if(e.key==='Enter')lgin(false);};
+ $('lp').onkeydown=function(e){if(e.key==='Enter')lgin(false);};
  document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){document.querySelectorAll('nav button,.tab').forEach(function(x){x.classList.remove('on');});b.classList.add('on');$('tab-'+b.dataset.t).classList.add('on');if(b.dataset.t==='grafico')openChart();};});
  var sv=(localStorage.moneyai||'').split('|');if(sv.length===2&&sv[0]){U=sv[0];P=sv[1];boot();}
  $('posTb').addEventListener('click',function(e){if(e.target.tagName==='BUTTON')closePos(e.target.getAttribute('data-sym'));});});
-function lgin(){var novo=this===document.getElementById('bNew');}
-function lginFn(novo){U=$('lu').value.trim();P=$('lp').value;
- api('/api/login',{u:U,p:P,novo:novo}).then(function(j){if(j.ok){localStorage.moneyai=U+'|'+P;boot();}else{$('lerr').textContent=j.err||'Erro';}});}
 </script></body></html>`;
 
 http.createServer(async function(req,res){
