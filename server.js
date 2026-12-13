@@ -5,7 +5,7 @@ const FEE=0.001,CYCLE=300000,SCAN_MS=3600000
 const BIN='https://api.binance.com',OKX='https://www.okx.com'
 
 /* ===== ESTADO ===== */
-const def=()=>({exchange:'binance',running:false,symbols:'',scanned:[],balance:10000,start:10000,positions:{},trades:[],day:{d:'',n:0},eq:[],users:{},set:{rsiP:14,rsiBuy:30,rsiSell:70,size:25,maxPos:5,tp:8,sl:4,maxTrades:60,top:20}})
+const def=()=>({exchange:'binance',running:false,symbols:'',scanned:[],balance:10000,start:10000,positions:{},trades:[],day:{d:'',n:0},eq:[],users:{},set:{rsiP:14,rsiBuy:30,rsiSell:70,size:25,sizeUSDT:0,maxPos:5,tp:8,sl:4,maxTrades:60,top:20}})
 let S=def()
 try{const d=JSON.parse(fs.readFileSync(FILE,'utf8'));S={...def(),...d,set:{...def().set,...(d.set||{})}}}catch(e){}
 let sv
@@ -45,7 +45,7 @@ function rsiV(cl,p){const n=cl.length;if(n<p+2)return null
  return v}
 const MK={}
 
-/* ===== MOTOR (INTOCADO) ===== */
+/* ===== MOTOR ===== */
 function exitPos(sym,price,why){const P=S.positions[sym];if(!P)return
  const net=P.qty*price*(1-FEE),pnl=net-P.inv
  S.balance+=net;delete S.positions[sym]
@@ -61,11 +61,11 @@ async function tick(sym){try{
  const P=S.positions[sym]
  if(!P&&r!=null&&r<=S.set.rsiBuy){
   if(Object.keys(S.positions).length>=S.set.maxPos||S.day.n>=S.set.maxTrades)return
-  const inv=S.balance*S.set.size/100
-  if(inv<10||inv>S.balance)return
+  const inv=S.set.sizeUSDT>0?S.set.sizeUSDT:S.balance*S.set.size/100
+  if(inv<1||inv>S.balance)return
   S.balance-=inv
   S.positions[sym]={entry:price,qty:inv*(1-FEE)/price,inv,t:Date.now()}
-  S.day.n++;lg('trade','ENTRADA '+sym+' @ '+price+' | RSI '+r.toFixed(1));save()
+  S.day.n++;lg('trade','ENTRADA '+sym+' @ '+price+' | RSI '+r.toFixed(1)+' | '+inv+' USDT');save()
  }else if(P&&r!=null){
   const pct=(price-P.entry)/P.entry*100
   let why=null
@@ -142,6 +142,7 @@ app.post('/api/settings',(q,r)=>{const b=q.body||{},t=S.set,num=(v,a,z)=>typeof 
  if(num(b.rsiBuy,5,50))t.rsiBuy=b.rsiBuy
  if(num(b.rsiSell,50,95))t.rsiSell=b.rsiSell
  if(num(b.size,1,100))t.size=b.size
+ if(num(b.sizeUSDT,0,10000))t.sizeUSDT=b.sizeUSDT
  if(num(b.maxPos,1,20))t.maxPos=Math.round(b.maxPos)
  if(num(b.tp,0,100))t.tp=b.tp
  if(num(b.sl,0,50))t.sl=b.sl
@@ -149,8 +150,7 @@ app.post('/api/settings',(q,r)=>{const b=q.body||{},t=S.set,num=(v,a,z)=>typeof 
  if(num(b.top,5,100))t.top=Math.round(b.top)
  save();lg('info','Configurações salvas.');r.json({ok:1})})
 
-/* ===== PARTE 2 VAI LOGO ABAIXO DESTE COMENTÁRIO ===== */
-
+/* ===== PARTE 2A VAI LOGO ABAIXO DESTE COMENTÁRIO ===== */
 const HTML=`<!DOCTYPE html><html lang=pt-BR><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>MoneyAI</title><style>
 *{box-sizing:border-box;margin:0;font-family:'Segoe UI',system-ui,sans-serif}
 body{background:radial-gradient(1000px 500px at 15% -10%,#2a0a3d,#0a0a14),radial-gradient(800px 400px at 90% 110%,#1a2a5c,#0a0a14);color:#f3e8ff;padding:12px 12px 72px;max-width:1000px;margin:auto}
@@ -225,6 +225,7 @@ canvas{width:100%;display:block}
 <label>EXCHANGE</label><select id=sEx><option value=binance>Binance</option><option value=okx>OKX</option></select>
 <div class=row><div><label>PERÍODO RSI</label><input id=sPr type=number></div><div><label>RSI COMPRA ≤</label><input id=sBu type=number></div></div>
 <div class=row><div><label>RSI VENDA ≥</label><input id=sSe type=number></div><div><label>SIZE % POR TRADE</label><input id=sSz type=number></div></div>
+<label>VALOR FIXO POR TRADE (USDT) — 0 = usa o % acima</label><input id=sSU type=number value=0>
 <div class=row><div><label>MÁX. POSIÇÕES</label><input id=sMp type=number></div><div><label>TOP N (SCAN)</label><input id=sTp type=number></div></div>
 <div class=row><div><label>TAKE-PROFIT %</label><input id=sTP type=number></div><div><label>STOP-LOSS %</label><input id=sSL type=number></div></div>
 <div class=row><div><label>TRADES/DIA</label><input id=sTd type=number></div><div></div></div>
@@ -283,22 +284,11 @@ s='';var ts=j.trades.slice(0,30).reverse();for(i=0;i<ts.length;i++){q=ts[i];var 
 $('bars').innerHTML=s||'<span class=mu>Sem operações.</span>'
 s='';for(i=0;i<j.logs.length;i++){q=j.logs[i];var c=q.l=='win'?'win':q.l=='loss'?'loss':q.l=='trade'?'hot':'mu';s+='<div class="'+c+'">['+new Date(q.t).toLocaleTimeString()+'] '+q.m+'</div>'}
 $('logs').innerHTML=s||'<div class=mu>Sem logs.</div>'
-if(!CFGF){CFGF=true;$('sSy').value=j.symbols||'';$('sEx').value=j.exchange;$('sPr').value=j.set.rsiP;$('sBu').value=j.set.rsiBuy;$('sSe').value=j.set.rsiSell;$('sSz').value=j.set.size;$('sMp').value=j.set.maxPos;$('sTp').value=j.set.top;$('sTP').value=j.set.tp;$('sSL').value=j.set.sl;$('sTd').value=j.set.maxTrades}
+if(!CFGF){CFGF=true;$('sSy').value=j.symbols||'';$('sEx').value=j.exchange;$('sPr').value=j.set.rsiP;$('sBu').value=j.set.rsiBuy;$('sSe').value=j.set.rsiSell;$('sSz').value=j.set.size;$('sSU').value=j.set.sizeUSDT||0;$('sMp').value=j.set.maxPos;$('sTp').value=j.set.top;$('sTP').value=j.set.tp;$('sSL').value=j.set.sl;$('sTd').value=j.set.maxTrades}
 drawEq(j)})}
 function closePos(i){if(LD&&LD.positions[i])go('/api/close','POST',{sym:LD.positions[i].sym})}
 function saveSet(){if(LD&&$('sEx').value!=LD.exchange)go('/api/exchange','POST',{exchange:$('sEx').value})
-go('/api/settings','POST',{symbols:$('sSy').value,rsiP:+$('sPr').value,rsiBuy:+$('sBu').value,rsiSell:+$('sSe').value,size:+$('sSz').value,maxPos:+$('sMp').value,tp:+$('sTP').value,sl:+$('sSL').value,maxTrades:+$('sTd').value,top:+$('sTp').value})}
+go('/api/settings','POST',{symbols:$('sSy').value,rsiP:+$('sPr').value,rsiBuy:+$('sBu').value,rsiSell:+$('sSe').value,size:+$('sSz').value,sizeUSDT:+$('sSU').value,maxPos:+$('sMp').value,tp:+$('sTP').value,sl:+$('sSL').value,maxTrades:+$('sTd').value,top:+$('sTp').value})}
 function drawEq(j){var cv=$('eqC');if(!cv)return;var W=cv.offsetWidth||300,H=150;cv.width=W*2;cv.height=H*2;var x=cv.getContext('2d');x.scale(2,2);x.clearRect(0,0,W,H)
 var d=j.eq||[];if(d.length<2){x.fillStyle='#7c6a94';x.font='12px Segoe UI';x.fillText(d.length?'Aguardando mais ciclos…':'Inicie o robô para começar 🚀',12,H/2);return}
-var mn=Infinity,mx=-Infinity,i;for(i=0;i<d.length;i++){if(d[i].v<mn)mn=d[i].v;if(d[i].v>mx)mx=d[i].v}
-if(mx<=mn)mx=mn+1
-x.beginPath();for(i=0;i<d.length;i++){var px=10+(W-20)*i/(d.length-1),py=10+(H-20)*(1-(d[i].v-mn)/(mx-mn));i?x.lineTo(px,py):x.moveTo(px,py)}
-x.strokeStyle='#ff2e88';x.lineWidth=2;x.stroke()
-x.lineTo(W-10,H-10);x.lineTo(10,H-10);x.closePath()
-var g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'rgba(255,46,136,.35)');g.addColorStop(1,'rgba(255,46,136,0)');x.fillStyle=g;x.fill()
-x.fillStyle='#a78bfa';x.font='11px Segoe UI';x.fillText(fmt(mn)+' USDT',10,H-4);x.fillText(fmt(mx)+' USDT',10,12)}
-setTimeout(function(){var s=$('sp');if(s){s.style.opacity=0;setTimeout(function(){s.style.display='none'},520)}},1700)
-if(TK){auth('/api/state','GET').then(function(r){if(r.ok)enter();else $('lg').style.display='block'}).catch(function(){$('lg').style.display='block'})}else $('lg').style.display='block'
-</script></body></html>`
-app.get('/',(q,r)=>r.type('html').send(HTML))
-app.listen(PORT,()=>console.log('MoneyAI no ar em http://localhost:'+PORT))
+var mn=Infinity,mx=-Infinity,i;for(i=0;i<d.length;i++){if(d[i].v<mn)mn=d[i].v;if(d[i].v>mx)mx=d[i].
