@@ -1,8 +1,7 @@
-// MoneyAI v10 - BLOCO 1/3
+// MoneyAI v11 - BLOCO 1/3 (OKX)
 const fs=require('fs');
 const https=require('https');
-const path=require('path');
-const SYMBOLS=['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','DOGEUSDT'];
+const SYMBOLS=['BTC-USDT','ETH-USDT','SOL-USDT','BNB-USDT','XRP-USDT','DOGE-USDT'];
 var DB={users:{}};
 try{if(fs.existsSync('data.json')){DB=JSON.parse(fs.readFileSync('data.json','utf8'));}}catch(e){DB={users:{}};}
 if(!DB.users){DB.users={};}
@@ -26,14 +25,14 @@ function jget(url){
  });
 }
 var CANDLES={};
-function kparse(k){return{time:k[0],open:+k[1],high:+k[2],low:+k[3],close:+k[4]};}
+function kparse(k){return{time:+k[0],open:+k[1],high:+k[2],low:+k[3],close:+k[4]};}
 async function getCandles(sym){
  var m=Math.floor(Date.now()/60000);
  if(CANDLES[sym]&&CANDLES[sym].m===m){return CANDLES[sym].data;}
- var j=await jget('https://api.binance.com/api/v3/klines?symbol='+sym+'&interval=1m&limit=300');
- if(j&&Array.isArray(j)&&j.length>0){
+ var j=await jget('https://aws.okx.com/api/v5/market/candles?instId='+sym+'&bar=1m&limit=300');
+ if(j&&j.data&&Array.isArray(j.data)&&j.data.length>0){
   var d=[];
-  for(var i=0;i<j.length;i++){d.push(kparse(j[i]));}
+  for(var i=j.data.length-1;i>=0;i--){d.push(kparse(j.data[i]));}
   CANDLES[sym]={m:m,data:d};
   return d;
  }
@@ -63,7 +62,7 @@ function tradesHoje(us){
  return (us.trades||[]).filter(function(t){return (t.ts||0)>=ini.getTime();}).length;
 }
 // === FIM BLOCO 1/3 ===
-// MoneyAI v10 - BLOCO 2/3
+// MoneyAI v11 - BLOCO 2/3 (OKX + historico p/ grafico)
 function fechar(u,us,p,preco,motivo){
  var i=(us.pos||[]).indexOf(p);
  if(i<0){return;}
@@ -71,7 +70,7 @@ function fechar(u,us,p,preco,motivo){
  var pnl=p.entry?((preco-p.entry)/p.entry*100):0;
  us.bal=(us.bal||0)+p.qty*preco;
  us.trades=us.trades||[];
- us.trades.push({sym:p.sym,pnl:+pnl.toFixed(2),reason:motivo,ts:Date.now()});
+ us.trades.push({sym:p.sym,pnl:+pnl.toFixed(2),reason:motivo,ts:Date.now(),entry:p.entry,exit:+preco,entryTs:p.t||Date.now()});
  us.trades=us.trades.slice(-300);
  us.stats=us.stats||{w:0,l:0,usdt:0};
  us.stats.usdt=(us.stats.usdt||0)+p.qty*(preco-p.entry);
@@ -82,7 +81,7 @@ function fechar(u,us,p,preco,motivo){
   if(us.cfg&&us.lossSeq>=us.cfg.lossStreak){us.pause=Date.now()+us.cfg.coolDownMin*60000;us.lossSeq=0;log(us,'freio ativado');}
  }
  us.events=us.events||[];
- us.events.push({t:Date.now(),type:'stop',pnl:+pnl.toFixed(2),sym:p.sym});
+ us.events.push({t:Date.now(),type:'stop',pnl:+pnl.toFixed(2),sym:p.sym,exit:+preco});
  us.events=us.events.slice(-400);
  log(us,p.sym+' '+motivo+' '+(pnl>=0?'+':'')+pnl.toFixed(2)+'%');
  save();
@@ -101,10 +100,10 @@ function closePos(u,sym){
 }
 async function tick(){
  try{
-  var j=await jget('https://api.binance.com/api/v3/ticker/price');
-  if(j&&Array.isArray(j)){
+  var j=await jget('https://aws.okx.com/api/v5/market/tickers?instType=SPOT');
+  if(j&&j.data&&Array.isArray(j.data)){
    var map={};
-   j.forEach(function(t){map[t.symbol]=+t.price;});
+   j.data.forEach(function(t){map[t.instId]=+t.last;});
    SYMBOLS.forEach(function(s){if(map[s]!==undefined){MKT[s]={price:map[s],rsi:(MKT[s]&&MKT[s].rsi)||null};}});
   }
   var names=Object.keys(DB.users);
@@ -154,7 +153,7 @@ async function tick(){
      var q=cfg.tradeValue/m2.price;
      us.pos=(us.pos||[]).concat([{sym:s2,qty:+q.toFixed(6),entry:m2.price,now:m2.price,t:Date.now(),partial:false}]);
      us.events=us.events||[];
-     us.events.push({t:Date.now(),type:'buy',sym:s2});
+     us.events.push({t:Date.now(),type:'buy',sym:s2,price:m2.price});
      log(us,'compra '+s2+' RSI '+Math.round(m2.rsi)+' @ '+m2.price);
      break;
     }
