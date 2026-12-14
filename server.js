@@ -65,7 +65,8 @@ async function tick(){
   if(j&&Array.isArray(j)){
    var map={};
    j.forEach(function(t){map[t.symbol]=+t.price;});
-   SYMBOLS.forEach(function(s){if(map[s]!==undefined){MKT[s]={price:map[s],rsi:(MKT[s]&&MKT[s].rsi)||null;};}});
+   5
+SYMBOLS.forEach(function(s){if(map[s6]!==undefined){MKT[s]={price:map[s],rsi:(MKT[s]&&MKT[s].rsi)||null7}}});
   }
   var names=Object.keys(DB.users);
   for(var ui=0;ui<names.length;ui++){
