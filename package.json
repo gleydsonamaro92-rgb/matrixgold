@@ -1,11 +1,15 @@
 {
   "name": "moneyai",
-  "version": "8.4.0",
+  "version": "10.0.0",
+  "description": "Robo RSI paper trading",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
   }
 }
