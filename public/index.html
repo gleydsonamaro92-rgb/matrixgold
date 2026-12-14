@@ -1,1 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MoneyAI v10</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--txt:#c9d1d9;--acc:#58a6ff;--grn:#3fb950;--red:#f85149;--mut:#8b949e;}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--txt);font-family:system-ui,'Segoe UI',Roboto,sans-serif;font-size:14px;padding-bottom:40px;}
+h1{font-size:20px;color:#fff;}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px;}
+.tit{font-size:15px;font-weight:700;color:#fff;margin-bottom:8px;}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;}
+.big{font-size:26px;font-weight:800;color:#fff;}
+.ini{width:120px;padding:8px;border-radius:8px;border:1px solid var(--line);background:#0d1117;color:var(--txt);font-size:13px;}
+.btn{padding:9px 14px;border:0;border-radius:8px;font-weight:700;cursor:pointer;font-size:13px;}
+.btnP{background:var(--acc);color:#fff;}
+.btnG{background:var(--grn);color:#062016;}
+.btnR{background:var(--red);color:#fff;}
+.btnO{background:#21262d;color:var(--txt);border:1px solid var(--line);}
+table{width:100%;border-collapse:collapse;font-size:13px;}
+th{text-align:left;color:var(--mut);font-size:11px;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--line);}
+td{padding:6px 8px;border-bottom:1px solid #21262d;}
+.grn{color:var(--grn);}.red{color:var(--red);}
+.pill{font-size:10px;padding:2px 8px;border-radius:99px;background:#30363d;color:#fff;}
+.msg{min-height:16px;font-size:12px;color:var(--red);margin-top:6px;}
+.cfgG{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;}
+.fld{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--mut);}
+.fld input{padding:6px;border-radius:6px;border:1px solid var(--line);background:#0d1117;color:var(--txt);font-size:13px;}
+#foot{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:11px;color:var(--mut);background:var(--bg);padding:6px;border-top:1px solid var(--line);}
+</style>
+</head>
+<body>
 
+<div id="authScreen" class="card" style="max-width:360px;margin:40px auto;">
+ <h1>💰 MoneyAI</h1>
+ <p style="color:var(--mut);font-size:12px;margin-top:4px;">Robô de RSI · Paper trading</p>
+ <div style="margin-top:12px;" class="fld">Usuário<input id="inUser" maxlength="30" placeholder="seu usuario"></div>
+ <div style="margin-top:8px;" class="fld">Senha<input id="inPass" type="password" maxlength="60" placeholder="sua senha"></div>
+ <div class="row" style="margin-top:12px;">
+  <button class="btn btnP" id="btnLogin" style="flex:1;">Entrar</button>
+  <button class="btn btnO" id="btnReg" style="flex:1;">Criar conta</button>
+ </div>
+ <div id="authMsg" class="msg"></div>
+</div>
+
+<div id="app" style="display:none;">
+ <div class="card row" style="justify-content:space-between;">
+  <h1>💰 MoneyAI <span id="runTag" class="pill" style="vertical-align:middle;">parado</span></h1>
+  <div class="row">
+   <label class="fld">Saldo (USDT)<input id="cSaldo" class="ini" readonly></label>
+   <div class="fld">G/L<button class="btn btnG" id="btnRun">▶ Iniciar robô</button></div>
+   <button class="btn btnR" id="btnReset">Reset</button>
+  </div>
+ </div>
+
+ <div class="card">
+  <div class="tit">📊 Resumo</div>
+  <div class="row" style="gap:24px;">
+   <div class="fld">Saldo<div class="big" id="saldo">–</div></div>
+   <div class="fld">Vitórias<div class="big grn" id="stW">0</div></div>
+   <div class="fld">Derrotas<div class="big red" id="stL">0</div></div>
+   <div class="fld">Resultado <div class="big" id="stUsdt">–</div></div>
+  </div>
+ </div>
+
+ <div class="card">
+  <div class="tit">📡 Mercado (1m)</div>
+  <table><thead><tr><th>Par</th><th>Preço</th><th>RSI</th></tr></thead><tbody id="mkTBody"></tbody></table>
+ </div>
+
+ <div class="card">
+  <div class="tit">📌 Posições abertas</div>
+  <div id="posBox"><span style="color:var(--mut);">nenhuma</span></div>
+ </div>
+
+ <div class="card">
+  <div class="tit">⚙️ Configurações</div>
+  <div class="cfgG">
+   <div class="fld">RSI período<input id="c_rsiPeriod" type="number" min="2" max="30"></div>
+   <div class="fld">RSI compra<input id="c_rsiBuy" type="number" step="0.5"></div>
+   <div class="fld">RSI parcial<input id="c_rsiPartial" type="number" step="0.5"></div>
+   <div class="fld">RSI alvo<input id="c_rsiTarget" type="number" step="0.5"></div>
+   <div class="fld">Máx. posições<input id="c_maxPos" type="number"></div>
+   <div class="fld">USDT por trade<input id="c_tradeValue" type="number"></div>
+   <div class="fld">Stop %<input id="c_stopPct" type="number" step="0.1"></div>
+   <div class="fld">Trades/dia<input id="c_maxTradesDay" type="number"></div>
+   <div class="fld">Hora início<input id="c_hourStart" type="number" min="0" max="23"></div>
+   <div class="fld">Hora fim<input id="c_hourEnd" type="number" min="0" max="23"></div>
+   <div class="fld">Stop tempo (min)<input id="c_timeStopBars" type="number"></div>
+   <div class="fld">Perdas p/ freio<input id="c_lossStreak" type="number"></div>
+   <div class="fld">Freio (min)<input id="c_coolDownMin" type="number"></div>
+  </div>
+  <div class="row" style="margin-top:10px;"><button class="btn btnP" id="btnSaveCfg">Salvar config</button><span id="cfgMsg" class="msg"></span></div>
+ </div>
+
+ <div class="card">
+  <div class="tit">🧾 Últimos trades</div>
+  <table><thead><tr><th>Par</th><th>Resultado</th><th>Motivo</th><th>Quando</th></tr></thead><tbody id="tblTrades"></tbody></table>
+ </div>
+
+ <div class="card">
+  <div class="tit">📜 Log do robô</div>
+  <div id="logList" style="font-size:12px;color:var(--mut);"></div>
+ </div>
+
+ <button class="btn btnO" id="btnLogout" style="margin:0 10px;">Sair da conta</button>
+</div>
+
+<div id="foot">MoneyAI v10</div>
