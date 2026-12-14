@@ -1,174 +1,61 @@
-// ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 1/4 — MOTOR DE TRADING (OKX + RSI)
-// ═══════════════════════════════════════════════════════════
-'use strict';
-const crypto = require('crypto');
-
-// ---------- CONFIG (variáveis de ambiente do Render) ----------
-const CONFIG = {
-  INST_ID:    process.env.OKX_INST || 'BTC-USDT',
-  BAR:        process.env.OKX_BAR  || '15m',
-  RSI_PERIOD: 14,
-  RSI_VENDA:  70,   // RSI acima disso → fecha a posição
-  RSI_COMPRA: 30,   // RSI abaixo disso → abre posição
-  TRADE_USDT: Number(process.env.TRADE_USDT || 100),
-  CICLO_MS:   Number(process.env.CICLO_MS  || 60000),
-};
-
-const OKX = {
-  KEY:    process.env.OKX_API_KEY        || '',
-  SECRET: process.env.OKX_API_SECRET     || '',
-  PASS:   process.env.OKX_API_PASSPHRASE || '',
-  BASE:   'https://www.okx.com',
-};
-
-const MODO_REAL = Boolean(OKX.KEY && OKX.SECRET && OKX.PASS);
-
-// ---------- ESTADO GLOBAL (compartilhado com Bloco 4) ----------
-const state = {
-  botLigado: true,
-  modoReal:  MODO_REAL,
-  preco:     null,
-  rsi:       null,
-  posicao:   null,      // { entrada, qtd, abertura }
-  realizado: 0,
-  ciclos:    0,
-  abertoEm:  Date.now(),
-  ultimaMsg: 'inicializando…',
-  Serie:     [],
-};
-
-const tradeHistory = [];  // { t, tipo:'BUY'|'SELL', preco, qtd, motivo, pnl }
-const botLogs = [];       // { t, nivel, msg }
-
-function log(nivel, msg) {
-  botLogs.unshift({ t: Date.now(), nivel, msg });
-  if (botLogs.length > 300) botLogs.length = 300;
-  console.log(`[${nivel}] ${msg}`);
-}
-
-// ---------- INDICADOR: RSI (suavização de Wilder) ----------
-function calculateRSI(closes, period = CONFIG.RSI_PERIOD) {
-  if (!Array.isArray(closes) || closes.length < period + 1) return null;
-  let g = 0, l = 0;
-  for (let i = 1; i <= period; i++) {
-    const d = closes[i] - closes[i - 1];
-    if (d > 0) g += d; else l -= d;
-  }
-  let medG = g / period, medL = l / period;
-  for (let i = period + 1; i < closes.length; i++) {
-    const d = closes[i] - closes[i - 1];
-    medG = (medG * (period - 1) + Math.max(d, 0)) / period;
-    medL = (medL * (period - 1) + Math.max(-d, 0)) / period;
-  }
-  if (medL === 0) return 100;
-  return 100 - 100 / (1 + medG / medL);
-}
-
-// ---------- OKX: candles (API pública, sem chave) ----------
-async function fetchCandles(limit = 100) {
-  const path = `/api/v5/market/candles?instId=${CONFIG.INST_ID}&bar=${CONFIG.BAR}&limit=${limit}`;
-  const res = await fetch(OKX.BASE + path);
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const json = await res.json();
-  if (json.code !== '0' || !Array.isArray(json.data)) {
-    throw new Error('OKX ' + json.code + ': ' + (json.msg || 'erro desconhecido'));
-  }
-  // OKX retorna do mais novo → mais antigo; invertemos
-  return { closes: json.data.map(c => Number(c[4])).reverse() };
-}
-
-// ---------- OKX: requisição assinada (ordens reais) ----------
-async function okxRequest(method, path, body = '') {
-  const ts = new Date().toISOString();
-  const pre = ts + method + path + body;
-  const sign = crypto.createHmac('sha256', OKX.SECRET).update(pre).digest('base64');
-  const res = await fetch(OKX.BASE + path, {
-    method,
-    headers: {
-      'OK-ACCESS-KEY': OKX.KEY,
-      'OK-ACCESS-SIGN': sign,
-      'OK-ACCESS-TIMESTAMP': ts,
-      'OK-ACCESS-PASSPHRASE': OKX.PASS,
-      'Content-Type': 'application/json',
-    },
-    body: body || undefined,
-  });
-  const json = await res.json().catch(() => ({}));
-  if (json.code !== '0') throw new Error('OKX ordem: ' + (json.msg || json.code));
-  return json;
-}
-
-async function enviarOrdemOKX(side, qtd) {
-  return okxRequest('POST', '/api/v5/trade/order', JSON.stringify({
-    instId: CONFIG.INST_ID,
-    tdMode: 'cash',
-    side,            // 'buy' | 'sell'
-    ordType: 'market',
-    sz: String(qtd),
-  }));
-}
-
-// ---------- REGISTRO DE TRADES ----------
-function registrarTrade(tipo, preco, qtd, motivo, pnl) {
-  tradeHistory.unshift({ t: Date.now(), tipo, preco, qtd, motivo, pnl: pnl === undefined ? null : pnl });
-  if (tradeHistory.length > 200) tradeHistory.length = 200;
-}
-
-// ---------- ABRIR / FECHAR POSIÇÃO ----------
-async function abrirPosicao(preco) {
-  const qtd = CONFIG.TRADE_USDT / preco;
-  if (MODO_REAL) await enviarOrdemOKX('buy', qtd);
-  state.posicao = { entrada: preco, qtd, abertura: Date.now() };
-  registrarTrade('BUY', preco, qtd, `RSI ${state.rsi} ≤ ${CONFIG.RSI_COMPRA}`);
-  state.ultimaMsg = `Compra de ${CONFIG.TRADE_USDT} USDT executada @ ${preco}`;
-  log('TRADE', `COMPRA ${qtd.toFixed(8)} ${CONFIG.INST_ID} @ ${preco} (RSI ${state.rsi.toFixed(1)})`);
-}
-
-async function fecharPosicao(preco, motivo) {
-  const p = state.posicao;
-  const pnl = (preco - p.entrada) * p.qtd;
-  if (MODO_REAL) await enviarOrdemOKX('sell', p.qtd);
-  state.posicao = null;
-  state.realizado += pnl;
-  registrarTrade('SELL', preco, p.qtd, motivo, pnl);
-  state.ultimaMsg = `Venda executada: ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USDT (${motivo})`;
-  log('TRADE', `VENDA @ ${preco} — resultado ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USDT (${motivo})`);
-}
-
-// ---------- MOTOR PRINCIPAL (ciclo de decisão) ----------
-let engineTimer = null;
-
-async function engineCycle() {
-  if (!state.botLigado) return;
-  try {
-    const { closes } = await fetchCandles();
-    const preco = closes[closes.length - 1];
-    const rsi = calculateRSI(closes);
-    state.preco = preco;
-    state.rsi = rsi;
-    state.ciclos++;
-    state.Serie.push({ t: Date.now(), preco, rsi });
-    if (state.Serie.length > 240) state.Serie.shift();
-    if (rsi === null) { log('WARN', 'Candles insuficientes para RSI'); return; }
-
-    if (state.posicao) {
-      if (rsi >= CONFIG.RSI_VENDA) await fecharPosicao(preco, `RSI ${rsi.toFixed(1)} ≥ ${CONFIG.RSI_VENDA}`);
-    } else if (rsi <= CONFIG.RSI_COMPRA) {
-      await abrirPosicao(preco);
-    }
-  } catch (e) {
-    log('ERRO', e.message);
-  }
-}
-
-function startEngine() {
-  if (engineTimer) return;
-  engineCycle();
-  engineTimer = setInterval(engineCycle, CONFIG.CICLO_MS);
-  log('INFO', `Motor iniciado — ${CONFIG.INST_ID} ${CONFIG.BAR} | modo ${MODO_REAL ? 'REAL (ordens na OKX)' : 'SIMULADO (papel)'}`);
-}
-
+// ─────────── BLOCO 1 — DADOS + MERCADO + ROBÔ (v4, sem travar) ───────────
+const fs=require('fs');const https=require('https');
+const SYMBOLS=['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','DOGEUSDT'];
+var DB={users:{}};
+try{DB=JSON.parse(fs.readFileSync('data.json','utf8'));}catch(e){DB={users:{}};}
+if(!DB.users)DB.users={};
+function save(){try{fs.writeFileSync('data.json',JSON.stringify(DB));}catch(e){}}
+setInterval(function(){try{save()}catch(e){}},20000);
+function jget(url){return new Promise(function(res){var ok=false;function fin(v){if(!ok){ok=true;res(v);}}
+ var r=https.get(url,function(resp){var b='';resp.on('data',function(c){b+=c;});resp.on('end',function(){try{fin(JSON.parse(b));}catch(e){fin(null);}});});
+ r.on('error',function(){fin(null);});r.setTimeout(5000,function(){r.destroy();fin(null);});});}
+var CANDLES={};
+async function getCandles(sym){var m=Math.floor(Date.now()/60000);
+ if(CANDLES[sym]&&CANDLES[sym].m===m)return CANDLES[sym].data;
+ var j=await jget('https://api.binance.com/api/v3/klines?symbol='+sym+'&interval=1m&limit=300');
+ if(j&&Array.isArray(j)&&j.length){CANDLES[sym]={m:m,data:j.map(function(k){return{time:k[0],open:+k[1],high:+k[2],low:+k[3],close:+k[4]};}});return CANDLES[sym].data;}
+ return (CANDLES[sym]&&CANDLES[sym].data)||[];}
+function rsiCalc(cl,per){per=per||9;var out=new Array(cl.length).fill(null);if(cl.length<=per)return out;
+ var g=0,l=0,i,d;for(i=1;i<=per;i++){d=cl[i]-cl[i-1];if(d>0)g+=d;else l-=d;}
+ var ag=g/per,al=l/per;out[per]=100-100/(1+ag/(al||1e-9));
+ for(i=per+1;i<cl.length;i++){d=cl[i]-cl[i-1];ag=(ag*(per-1)+Math.max(d,0))/per;al=(al*(per-1)+Math.max(-d,0))/per;out[i]=100-100/(1+ag/(al||1e-9));}
+ return out;}
+var MKT={};
+function getMkt(){return MKT;}
+function tradesHoje(us){var ini=new Date();ini.setHours(0,0,0,0);return (us.trades||[]).filter(function(t){return (t.ts||0)>=ini.getTime();}).length;}
+async function tick(){try{
+ var j=await jget('https://api.binance.com/api/v3/ticker/price');
+ if(j&&Array.isArray(j)){var map={};j.forEach(function(t){map[t.symbol]=+t.price;});
+  SYMBOLS.forEach(function(s){if(map[s])MKT[s]={price:map[s],rsi:(MKT[s]&&MKT[s].rsi)||null};});}
+ for(const u in DB.users){var us=DB.users[u];if(!us||!us.run)continue;
+  for(const s of SYMBOLS){var cd=await getCandles(s);if(cd.length>10){var r=rsiCalc(cd.map(function(c){return c.close;}),us.cfg.rsiPeriod);MKT[s]={price:cd[cd.length-1].close,rsi:r[r.length-1]};}}
+  var cfg=us.cfg,hora=new Date().getHours(),lossSeq=us.lossSeq||0;
+  (us.pos||[]).forEach(function(p){var m=MKT[p.sym];if(!m)return;p.now=m.price;var rsi=m.rsi;
+   var pnl=(m.price-p.entry)/p.entry*100;
+   if(!p.partial&&rsi!=null&&rsi>=cfg.rsiPartial){p.partial=true;p.qty=p.qty/2;us.bal+=p.qty*p.entry;us.logs.push('½ parcial '+p.sym+' RSI '+rsi.toFixed(0));us.events.push({t:Date.now(),type:'partial',pnl:+pnl.toFixed(2),sym:p.sym});}
+   if(rsi!=null&&rsi>=cfg.rsiTarget){fechar(u,us,p,m.price,'alvo RSI');return;}
+   if(p.entry&&p.entry*(1-cfg.stopWickPct/100)>0&&m.price<p.entry*(1-cfg.stopWickPct/100)){fechar(u,us,p,m.price,'stop pavio');return;}
+   var barras=Math.floor((Date.now()-p.t)/(us.cfg.m15?900000:60000));
+   if(p.t&&barras>=cfg.timeStopBars){fechar(u,us,p,m.price,'tempo');return;}});
+  var naJanela=(cfg.hourStart<=cfg.hourEnd)?(hora>=cfg.hourStart&&hora<cfg.hourEnd):(hora>=cfg.hourStart||hora<cfg.hourEnd);
+  if(!naJanela||us.pause>Date.now()||(us.pos||[]).length>=cfg.maxPos||tradesHoje(us)>=cfg.maxTradesDay)return;
+ _SYMBOLS:for(const s of SYMBOLS){if((us.pos||[]).some(function(p){return p.sym===s;}))continue;var m=MKT[s];if(!m||m.rsi==null)continue;
+   if(m.rsi<=cfg.rsiBuy){var q=cfg.tradeValue/m.price;us.pos.push({sym:s,qty:+q.toFixed(6),entry:m.price,now:m.price,stop:m.price*(1-cfg.stopWickPct/100),t:Date.now(),partial:false});
+    us.logs.push('🟢 compra '+s+' RSI '+m.rsi.toFixed(0)+' @'+m.price);us.events.push({t:Date.now(),type:'buy',sym:s});
+    if(us.logs.length>40)us.logs.shift();break _SYMBOLS;}}}
+}catch(e){}}
+function fechar(u,us,p,preco,motivo){var i=(us.pos||[]).indexOf(p);if(i<0)return;us.pos.splice(i,1);
+ var pnl=p.entry?((preco-p.entry)/p.entry*100):0;us.bal+=p.qty*preco;
+ us.trades.push({sym:p.sym,pnl:+pnl.toFixed(2),reason:motivo,ts:Date.now()});
+ us.stats.usdt+=p.qty*(preco-p.entry);if(pnl>=0)us.stats.w++;else us.stats.l++;
+ if(pnl<0){us.lossSeq=(us.lossSeq||0)+1;if(us.lossSeq>=us.cfg.lossStreak){us.pause=Date.now()+us.cfg.coolDownMin*60000;us.lossSeq=0;us.logs.push('🛑 freio ativado por sequência de perdas');}}else{us.lossSeq=0;}
+ us.events.push({t:Date.now(),type:'stop',pnl:+pnl.toFixed(2),sym:p.sym});
+ us.logs.push((pnl>=0?'🟢 ':'🔴 ')+p.sym+' fechado ('+motivo+') '+(pnl>=0?'+':'')+pnl.toFixed(2)+'%');
+ us.logs=us.logs.slice(-40);}
+function closePos(u,sym){var us=DB.users[u];if(!us)return;var p=(us.pos||[]).find(function(x){return x.sym===sym;});
+ if(p){fechar(u,us,p,MKT[sym]&&MKT[sym].price||p.entry,'manual');save();}}
+setInterval(tick,30000);tick();
+// ⛔ FIM DO BLOCO 1
 // ═══════════ FIM DO BLOCO 1/4 ═══════════
 // ─────────── BLOCO 2 — PÁGINA HTML/CSS (logo MoneyAI) ───────────
 const PAGE=`<!DOCTYPE html>
