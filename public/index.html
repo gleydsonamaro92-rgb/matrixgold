@@ -325,6 +325,22 @@ var chSelEl=$('chSel');
 if(chSelEl){chSelEl.onchange=loadChart;}
 setInterval(function(){if(TK){load();loadChart();}},10000);
 if(TK){startApp();loadChart();}
+// MoneyAI v11 - PATCH 6.1 (não sobrescrever campo em edição)
+(function(){
+ var ids=['rsiPeriod','rsiBuy','rsiPartial','rsiTarget','maxPos','tradeValue','stopPct','maxTradesDay','hourStart','hourEnd','timeStopBars','lossStreak','coolDownMin'];
+ ids.forEach(function(k){
+  var el=document.getElementById('c_'+k);
+  if(!el){return;}
+  var pr=Object.getPrototypeOf(el);
+  var d=Object.getOwnPropertyDescriptor(pr,'value');
+  if(!d||!d.set){return;}
+  Object.defineProperty(el,'value',{
+   get:d.get,
+   set:function(v){if(document.activeElement!==this){d.set.call(this,v);}},
+   configurable:true,enumerable:true
+  });
+ });
+})();
 </script>
 </body>
 </html>
