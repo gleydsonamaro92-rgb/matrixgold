@@ -229,8 +229,102 @@ $('btnSaveCfg').onclick=saveCfg;
 $('btnLogout').onclick=logout;
 $('inUser').onkeydown=function(e){if(e.key==='Enter'){doLogin();}};
 $('inPass').onkeydown=function(e){if(e.key==='Enter'){doLogin();}};
-setInterval(function(){if(TK){load();}},10000);
-if(TK){startApp();}
+// MoneyAI v11 - BLOCO 6/6 (grafico de velas)
+var CH='BTC-USDT';
+var CHD=null;
+function rsiLocal(cl,per){
+ if(!cl||cl.length<=per){return null;}
+ var g=0,l=0,i,d,ag,al;
+ for(i=1;i<=per;i++){d=cl[i]-cl[i-1];if(d>0){g+=d;}else{l-=d;}}
+ ag=g/per;al=l/per;
+ for(i=per+1;i<cl.length;i++){d=cl[i]-cl[i-1];ag=(ag*(per-1)+(d>0?d:0))/per;al=(al*(per-1)+(d<0?-d:0))/per;}
+ return 100-100/(1+ag/(al+1e-9));
+}
+function tri(g,x,y,dir,col){
+ g.fillStyle=col;
+ g.beginPath();
+ if(dir>0){g.moveTo(x,y-5);g.lineTo(x-5,y+5);g.lineTo(x+5,y+5);}
+ else{g.moveTo(x,y+5);g.lineTo(x-5,y-5);g.lineTo(x+5,y-5);}
+ g.closePath();g.fill();
+}
+function drawChart(){
+ var cv=$('chCv');if(!cv){return;}
+ var g=cv.getContext('2d');
+ var W=cv.width,H=cv.height;
+ g.clearRect(0,0,W,H);
+ var d=CHD;
+ if(!d||!d.candles||d.candles.length<10){return;}
+ var cd=d.candles,trs=d.trades||[],evs=d.events||[];
+ var pad=28,i,x,y,v,lo=1e18,hi=-1e18;
+ for(i=0;i<cd.length;i++){if(cd[i].low<lo){lo=cd[i].low;}if(cd[i].high>hi){hi=cd[i].high;}}
+ var px=function(p){return H-18-((p-lo)/(hi-lo+1e-9))*(H-34);};
+ var ln=cd.length,cw=(W-pad*2)/ln;
+ g.strokeStyle='#122a55';g.fillStyle='#7f9dc9';g.font='10px system-ui';
+ for(i=0;i<=4;i++){
+  v=lo+(hi-lo)*i/4;y=px(v);
+  g.beginPath();g.moveTo(pad,y);g.lineTo(W-6,y);g.stroke();
+  g.fillText(v>=100?v.toFixed(1):v.toFixed(4),4,y+3);
+ }
+ var up,col;
+ for(i=0;i<cd.length;i++){
+  var c=cd[i];up=c.close>=c.open;col=up?'#00ff9d':'#ff5b6e';
+  x=pad+i*cw+cw/2;
+  g.strokeStyle=col;g.fillStyle=col;
+  g.beginPath();g.moveTo(x,px(c.high));g.lineTo(x,px(c.low));g.stroke();
+  var y1=px(Math.max(c.open,c.close)),y2=px(Math.min(c.open,c.close));
+  if(y2-y1<1){y2=y1+1;}
+  g.fillRect(x-Math.max(1.4,cw*0.32),y1,Math.max(2.8,cw*0.64),y2-y1);
+ }
+ function xi(t){
+  var j=-1,best=1e18,k,dd;
+  for(k=0;k<cd.length;k++){dd=Math.abs(cd[k].time-t);if(dd<best){best=dd;j=k;}}
+  if(best>600000){return -1;}
+  return pad+j*cw+cw/2;
+ }
+ var cur=cd[ln-1].close;
+ g.strokeStyle='rgba(0,229,255,.45)';g.setLineDash([5,5]);
+ g.beginPath();g.moveTo(pad,px(cur));g.lineTo(W-6,px(cur));g.stroke();
+ g.setLineDash([]);
+ g.fillStyle='#8fe8ff';g.fillText('atual '+cur.toFixed(cur>=100?1:4),W-110,px(cur)-4);
+ for(i=0;i<evs.length;i++){
+  var e=evs[i];
+  if(e.type!=='buy'){continue;}
+  x=xi(e.t);if(x<0){continue;}
+  tri(g,x,px(e.price)+16,1,'#00e5ff');
+ }
+ for(i=0;i<trs.length;i++){
+  var t=trs[i];
+  if(!t.entryTs){continue;}
+  var x1=xi(t.entryTs),x2=xi(t.ts),win=t.pnl>=0;
+  var tc=win?'#00ff9d':'#ff5b6e';
+  if(x1>=0&&x2>=0){
+   g.strokeStyle=tc;g.setLineDash([4,4]);
+   g.beginPath();g.moveTo(x1,px(t.entry));g.lineTo(x2,px(t.entry));g.stroke();
+   g.setLineDash([]);
+   g.beginPath();g.moveTo(x1,px(t.entry));g.lineTo(x2,px(t.exit));g.stroke();
+  }
+  if(x1>=0){tri(g,x1,px(t.entry)+16,1,tc);}
+  if(x2>=0){tri(g,x2,px(t.exit)-16,-1,tc);}
+ }
+ var cl=[],rr;
+ for(i=0;i<cd.length;i++){cl.push(cd[i].close);}
+ rr=rsiLocal(cl,9);
+ var info=$('chInfo');
+ if(info){info.textContent=d.sym+' · RSI '+(rr==null?'–':Math.round(rr))+' · '+ln+' velas de 1m';}
+}
+function loadChart(){
+ if(!TK){return;}
+ var sel=$('chSel');
+ if(sel){CH=sel.value;}
+ fetch('/api/candles?sym='+encodeURIComponent(CH),{headers:{'X-Token':TK}})
+ .then(function(r){return r.json();})
+ .catch(function(){return null;})
+ .then(function(j){if(j&&j.ok){CHD=j;drawChart();}});
+}
+var chSelEl=$('chSel');
+if(chSelEl){chSelEl.onchange=loadChart;}
+setInterval(function(){if(TK){load();loadChart();}},10000);
+if(TK){startApp();loadChart();}
 </script>
 </body>
 </html>
