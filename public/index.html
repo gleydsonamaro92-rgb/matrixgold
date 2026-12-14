@@ -109,3 +109,105 @@ td{padding:6px 8px;border-bottom:1px solid #21262d;}
 </div>
 
 <div id="foot">MoneyAI v10</div>
+ <script>
+var TK=localStorage.getItem('mk')||'';
+var RUN=false;
+function $(id){return document.getElementById(id);}
+function api(url,body){
+ var o={headers:{'Content-Type':'application/json','X-Token':TK}};
+ if(body){o.method='POST';o.body=JSON.stringify(body);}else{o.method='GET';}
+ return fetch(url,o).then(function(r){return r.json();}).catch(function(e){return {ok:false,err:'sem conexao'};});
+}
+function msg(id,t){$(id).textContent=(t||'');}
+function logout(){TK='';localStorage.removeItem('mk');location.reload();}
+function startApp(){$('authScreen').style.display='none';$('app').style.display='block';load();}
+function doLogin(){
+ var u=$('inUser').value.trim().toLowerCase();var p=$('inPass').value;
+ if(!u||!p){msg('authMsg','preencha usuario e senha');return;}
+ api('/api/login',{user:u,pass:p}).then(function(j){
+  if(j.ok){TK=j.token;localStorage.setItem('mk',TK);startApp();}else{msg('authMsg',j.err||'falhou');}
+ });
+}
+function doReg(){
+ var u=$('inUser').value.trim().toLowerCase();var p=$('inPass').value;
+ if(!u||!p){msg('authMsg','preencha usuario e senha');return;}
+ api('/api/register',{user:u,pass:p}).then(function(j){
+  if(j.ok){TK=j.token;localStorage.setItem('mk',TK);startApp();}else{msg('authMsg',j.err||'falhou');}
+ });
+}
+function fmtT(ts){var d=new Date(ts||Date.now());return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);}
+function load(){
+ if(!TK){return;}
+ api('/api/data').then(function(j){
+  if(!j.ok&&j.err==='nao autenticado'){logout();return;}
+  RUN=!!j.run;
+  $('cSaldo').value=(j.bal||0).toFixed(2);
+  $('saldo').textContent=(j.bal||0).toFixed(2);
+  $('stW').textContent=j.stats.w;$('stL').textContent=j.stats.l;
+  var gl=j.stats.usdt||0;
+  $('stUsdt').textContent=(gl>=0?'+':'')+gl.toFixed(2);
+  $('stUsdt').className='big '+(gl>=0?'grn':'red');
+  $('runTag').textContent=(RUN?'rodando':'parado');
+  $('btnRun').textContent=(RUN?'■ Parar robô':'▶ Iniciar robô');
+  $('btnRun').className='btn '+(RUN?'btnR':'btnG');
+  var m='';var k;
+  for(k in j.mkt){
+   m+='<tr><td>'+k+'</td><td style="color:#fff;">'+j.mkt[k].price+'</td><td>'+Math.round(j.mkt[k].rsi||0)+'</td></tr>';
+  }
+  $('mkTBody').innerHTML=m||'<tr><td colspan="3">carregando mercado...</td></tr>';
+  var h='';var i;var ps=j.pos||[];
+  for(i=0;i<ps.length;i++){
+   var p=ps[i];
+   var pnl=p.entry?((p.now-p.entry)/p.entry*100):0;
+   h+='<div class="row" style="justify-content:space-between;border-bottom:1px solid #30363d;padding:6px 0;"><span style="color:#fff;">'+p.sym+' · '+(p.qty||0).toFixed(4)+'</span><span class="'+(pnl>=0?'grn':'red')+'">'+(pnl>=0?'+':'')+pnl.toFixed(2)+'%</span><button class="btn btnO" onclick="closeSym(\''+p.sym+'\')">fechar</button></div>';
+  }
+  $('posBox').innerHTML=h||'<span style="color:var(--mut);">nenhuma</span>';
+  var t='';var trs=j.trades||[];
+  for(i=0;i<trs.length;i++){
+   var tr=trs[i];
+   t+='<tr><td>'+tr.sym+'</td><td class="'+(tr.pnl>=0?'grn':'red')+'">'+(tr.pnl>=0?'+':'')+tr.pnl.toFixed(2)+'%</td><td>'+tr.reason+'</td><td>'+fmtT(tr.ts)+'</td></tr>';
+  }
+  $('tblTrades').innerHTML=t||'<tr><td colspan="4" style="color:var(--mut);">sem trades ainda</td></tr>';
+  var l='';var lgs=j.logs||[];
+  for(i=0;i<lgs.length;i++){l+='<div>&gt; '+lgs[i]+'</div>';}
+  $('logList').innerHTML=l||'—';
+  fillCfg(j.cfg||{});
+ });
+}
+// === FIM BLOCO 5/6 ===
+  // MoneyAI v10 - BLOCO 6/6
+function closeSym(sym){
+ api('/api/action',{action:'close',sym:sym}).then(function(j){if(j.ok){load();}});
+}
+function action(a){
+ api('/api/action',{action:a}).then(function(j){if(j.ok){load();}else{alert(j.err||'erro');}});
+}
+var CFG=['rsiPeriod','rsiBuy','rsiPartial','rsiTarget','maxPos','tradeValue','stopPct','maxTradesDay','hourStart','hourEnd','timeStopBars','lossStreak','coolDownMin'];
+function fillCfg(c){
+ var i,el;
+ for(i=0;i<CFG.length;i++){el=$('c_'+CFG[i]);if(el){el.value=(c[CFG[i]]!==undefined?c[CFG[i]]:'');}}
+}
+function saveCfg(){
+ var b={};var i,el,v;
+ for(i=0;i<CFG.length;i++){
+  el=$('c_'+CFG[i]);
+  if(el){v=parseFloat(el.value);if(isFinite(v)){b[CFG[i]]=v;}}
+ }
+ api('/api/cfg',b).then(function(j){
+  if(j.ok){msg('cfgMsg','salvo com sucesso');setTimeout(function(){msg('cfgMsg','');},2500);load();}
+  else{msg('cfgMsg',j.err||'erro ao salvar');}
+ });
+}
+$('btnLogin').onclick=doLogin;
+$('btnReg').onclick=doReg;
+$('btnRun').onclick=function(){action(RUN?'stop':'start');};
+$('btnReset').onclick=function(){action('reset');};
+$('btnSaveCfg').onclick=saveCfg;
+$('btnLogout').onclick=logout;
+$('inUser').onkeydown=function(e){if(e.key==='Enter'){doLogin();}};
+$('inPass').onkeydown=function(e){if(e.key==='Enter'){doLogin();}};
+setInterval(function(){if(TK){load();}},10000);
+if(TK){startApp();}
+</script>
+</body>
+</html>
