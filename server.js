@@ -417,7 +417,7 @@ document.addEventListener('DOMContentLoaded',function(){
 const PAGE_=PAGE;
 // ⛔ FIM DO BLOCO 3
 // ═══════════ FIM DO BLOCO 3/
-// ─────────── BLOCO 4 — SERVIDOR HTTP + ROTAS (v3 à prova de travamento) ───────────
+// ─────────── BLOCO 4 — SERVIDOR HTTP + ROTAS (v3 + rotas de teste) ───────────
 const http=require('http');
 const fs=require('fs');
 const PORT=process.env.PORT||3000;
@@ -450,7 +450,7 @@ const srv=http.createServer(function(req,res){
  function OK(o){if(answered)return;answered=true;clearTimeout(tid);slog('✉️ respondeu: '+req.url);send(res,o);}
  function NOK(m){if(answered)return;answered=true;clearTimeout(tid);bad(res,m);}
  function ERR(m){if(answered)return;answered=true;clearTimeout(tid);slog('❌ erro interno: '+m);errSend(res,m);}
- tid=setTimeout(function(){ERR('tempo esgotado no servidor (possível travamento na rota '+req.url+')');},9000);
+ tid=setTimeout(function(){ERR('tempo esgotado no servidor (rota '+req.url+')');},9000);
  function J(fn){rdBody(req).then(function(b){var out;try{out=fn(b);}catch(e){ERR('Erro interno: '+e.message);return;}OK(out);}).catch(function(e){ERR('Erro nos dados: '+(e&&e.message?e.message:'?'));});}
  try{
   var q=qs(req),path=q.pathname,u=clean(q.searchParams.get('u')),p=q.searchParams.get('p')||'';
@@ -459,26 +459,42 @@ const srv=http.createServer(function(req,res){
   if(path==='/favicon.ico'){answered=true;clearTimeout(tid);res.writeHead(204);res.end();return;}
   if(path==='/api/symbols'){OK({symbols:symbols()});return;}
   if(path==='/api/chart'){var sym=clean(q.searchParams.get('symbol'))||symbols()[0]||'BTCUSDT';OK(chartData(users()[u],sym));return;}
+  if(path==='/api/new'){var nu=clean(q.searchParams.get('u')),np0=q.searchParams.get('p')||'',U=users();
+   if(!nu||nu.length<2){NOK('usuario invalido (min 2 letras)');return;}
+   if(U[nu]){OK({ok:false,err:'usuario ja existe: '+nu,contas:Object.keys(U).length});return;}
+   if(!np0||String(np0).length<4){NOK('senha invalida (min 4 caracteres)');return;}
+   U[nu]=u2s({p:String(np0),bal:300,eq:300,run:false,pause:0});saveDB();
+   slog('🆕 conta criada via link: '+nu+' (total: '+Object.keys(U).length+')');OK({ok:true,contas:Object.keys(U).length});return;}
+  if(path==='/api/check'){var nu2=clean(q.searchParams.get('u')),np2=q.searchParams.get('p')||'',al=users()[nu2];
+   OK({ok:!!(al&&al.p===String(np2)),existe:!!al,contas:Object.keys(users()).length,temDB:!!(typeof DB!=='undefined'&&DB)});return;}
   if(path==='/api/login'){J(function(o){
    var uu=clean(o.u),pp=String(o.p||'');
-   if(!uu||uu.length<2){NOK('usuário inválido (mín. 2 caracteres)');return {ok:false,_x:1};}
-   if(pp.length<4){NOK('senha inválida (mín. 4 caracteres)');return {ok:false,_x:1};}
+   if(!uu||uu.length<2){NOK('usuario invalido (min 2)');return {ok:false};}
+   if(pp.length<4){NOK('senha invalida (min 4)');return {ok:false};}
    var U=users();
-   if(o.novo){if(U[uu]){NOK('usuário já existe — entre sem "criar conta"');return {ok:false,_x:1};}U[uu]=u2s({p:pp,bal:300,eq:300,run:false,pause:0});saveDB();slog('🆕 conta criada: '+uu);return {ok:true};}
+   if(o.novo){
+    if(U[uu]){NOK('usuario ja existe');return {ok:false};}
+    U[uu]=u2s({p:pp,bal:300,eq:300,run:false,pause:0});
+    saveDB();slog('🆕 conta criada: '+uu+' (total: '+Object.keys(U).length+')');return {ok:true};}
    var al=U[uu];
-   if(!al||al.p!==pp){slog('🚫 login NEGADO p/ "'+uu+'"');NOK('usuário ou senha errados');return {ok:false,_x:1};}
-   u2s(al);slog('🔓 login ok: '+uu);return {ok:true};});return;}
+   if(!al||al.p!==pp){slog('🚫 login NEGADO "'+uu+'" (contas: '+Object.keys(U).join(',')+')');NOK('usuario ou senha errados');return {ok:false};}
+   u2s(al);slog('🔓 login ok: '+uu);return {ok:true};});}
   if(path.indexOf('/api/')!==0){ERR('rota desconhecida: '+path);return;}
   var us=auth(u,p);
   if(!us){NOK('auth');return;}
   if(path==='/api/state'){OK(snap(us));return;}
-  if(path==='/api/run'){J(function(o){us.run=!!o.on;us.logs.push(us.run?'▶ robô INICIADO':'⏹ robô PARADO');us.logs=us.logs.slice(-40);saveDB();slog((us.run?'▶ ':'⏹ ')+'usuário '+u);return{ok:true};});return;}
-  if(path==='/api/cfg'){J(function(o){modCfg(us,o||{});saveDB();us.logs.push('⚙️ config salva');us.logs=us.logs.slice(-40);return{ok:true};});return;}
+  if(path==='/api/run'){J(function(o){us.run=!!o.on;us.logs.push(us.run?'▶ robô INICIADO':'⏹ robô PARADO');us.logs=us.logs.slice(-40);saveDB();slog((us.run?'▶ ':'⏹ ')+'usuário '+u);return{ok:true};});}
+  if(path==='/api/cfg'){J(function(o){modCfg(us,o||{});saveDB();us.logs.push('⚙️ config salva');us.logs=us.logs.slice(-40);return{ok:true};});}
   if(path==='/api/close'){J(function(o){var sym=clean(o.sym);
    if(typeof closePos==='function'){closePos(u,sym);}
    else{var i=(us.pos||[]).findIndex(function(x){return x.sym===sym;});
-    if(i>=0){var pos=us.pos.splice(i,1)[0],now=priceOf(sym)||pos.entry;var pnl=pos.entry?((now-pos.entry)/pos.entry*100):0;us.bal=(us.bal||0)+((pos.qty||0)*(now||pos.entry||0));us.trades.push({sym:sym,pnl:+(pnl||0).toFixed(2),reason:'manual'});us.stats.usdt=(us.stats.usdt||0)+((pos.qty||0)*((now||pos.entry||0)-(pos.entry||0)));if(pnl>=0)us.stats.w++;else us.stats.l++;us.events.push({t:Date.now(),type:'stop',pnl:+(pnl||0).toFixed(2),sym:sym});}}
-   us.logs.push('❌ posição '+sym+' fechada manualmente');us.logs=us.logs.slice(-40);saveDB();return{ok:true};});return;}
+    if(i>=0){var pos=us.pos.splice(i,1)[0],now=priceOf(sym)||pos.entry,pnl=pos.entry?((now-pos.entry)/pos.entry*100):0;
+     us.bal=(us.bal||0)+((pos.qty||0)*(now||pos.entry||0));
+     us.trades.push({sym:sym,pnl:+(pnl||0).toFixed(2),reason:'manual'});
+     us.stats.usdt=(us.stats.usdt||0)+((pos.qty||0)*((now||pos.entry||0)-(pos.entry||0)));
+     if(pnl>=0)us.stats.w++;else us.stats.l++;
+     us.events.push({t:Date.now(),type:'stop',pnl:+(pnl||0).toFixed(2),sym:sym});}}
+   us.logs.push('❌ posição '+sym+' fechada manualmente');us.logs=us.logs.slice(-40);saveDB();return{ok:true};});}
   ERR('rota inválida: '+path);
  }catch(e){ERR('Erro no servidor: '+e.message);}
 });
