@@ -76,9 +76,21 @@ td{padding:6px 8px;border-bottom:1px solid #122a55;}
   </div>
  </div>
 
- <div class="card">
-  <div class="tit">📡 Mercado (OKX · 1m)</div>
-  <table><thead><tr><th>Par</th><th>Preço</th><th>RSI</th></tr></thead><tbody id="mkTBody"></tbody></table>
+  <div class="card">
+  <div class="tit">📈 Gráfico (OKX · 1m)</div>
+  <div class="row" style="margin-bottom:8px;">
+   <select id="chSel" class="ini" style="width:150px;">
+    <option value="BTC-USDT">BTC-USDT</option>
+    <option value="ETH-USDT">ETH-USDT</option>
+    <option value="SOL-USDT">SOL-USDT</option>
+    <option value="BNB-USDT">BNB-USDT</option>
+    <option value="XRP-USDT">XRP-USDT</option>
+    <option value="DOGE-USDT">DOGE-USDT</option>
+   </select>
+   <span id="chInfo" style="font-size:12px;color:var(--mut);">carregando...</span>
+  </div>
+  <canvas id="chCv" width="900" height="360" style="width:100%;height:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;"></canvas>
+  <div id="mkTBody" style="display:none;"></div>
  </div>
 
  <div class="card">
