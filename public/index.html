@@ -325,20 +325,31 @@ var chSelEl=$('chSel');
 if(chSelEl){chSelEl.onchange=loadChart;}
 setInterval(function(){if(TK){load();loadChart();}},10000);
 if(TK){startApp();loadChart();}
-// MoneyAI v11 - PATCH 6.1 (não sobrescrever campo em edição)
+// MoneyAI v11.1 - PATCH 6.2 (protege TODOS os campos com rascunho)
 (function(){
- var ids=['rsiPeriod','rsiBuy','rsiPartial','rsiTarget','maxPos','tradeValue','stopPct','maxTradesDay','hourStart','hourEnd','timeStopBars','lossStreak','coolDownMin'];
- ids.forEach(function(k){
-  var el=document.getElementById('c_'+k);
-  if(!el){return;}
+ var foot=document.getElementById('foot');
+ if(foot){foot.textContent='MoneyAI v11.1';}
+ function shield(el){
+  if(el.__sh){return;}
   var pr=Object.getPrototypeOf(el);
   var d=Object.getOwnPropertyDescriptor(pr,'value');
   if(!d||!d.set){return;}
+  el.__sh=true;
   Object.defineProperty(el,'value',{
    get:d.get,
-   set:function(v){if(document.activeElement!==this){d.set.call(this,v);}},
+   set:function(v){if(this.dataset&&this.dataset.dirty==='1'){return;}d.set.call(this,v);},
    configurable:true,enumerable:true
   });
+ }
+ var all=document.querySelectorAll('input[id^="c_"]');
+ for(var i=0;i<all.length;i++){shield(all[i]);}
+ document.addEventListener('focusin',function(e){
+  var el=e.target;
+  if(el&&el.id&&el.id.indexOf('c_')===0){shield(el);}
+ });
+ document.addEventListener('input',function(e){
+  var el=e.target;
+  if(el&&el.id&&el.id.indexOf('c_')===0){shield(el);el.dataset.dirty='1';}
  });
 })();
 </script>
