@@ -523,171 +523,120 @@ const UI_JS = `'use strict';
 // ═══════════ FIM DO BLOCO 3/4 ═══════════
 // → Cole o BLOCO 4/4 EXATAMENTE ABAIXO desta linha.
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 4/4 — SERVIDOR HTTP (final)
-// ═══════════════════════════════════════════════════════════
-const http = require('http');
-
-const PORT = process.env.PORT || 3000;
-
-const ADMIN = {
-  user: process.env.ADMIN_USER || 'admin',
-  pass: process.env.ADMIN_PASS || 'moneyai',
-};
-
-// ---------- PÁGINA PRONTA (HTML + script do cliente) ----------
-const PAGINA = UI_HTML.replace(
-  '<!--UI_SCRIPT-->',
-  '<scr' + 'ipt>' + UI_JS + '</scr' + 'ipt>'
-);
-
-// ---------- SESSÕES (memória) ----------
-const SESSOES = new Set();
-function novoToken() { return crypto.randomBytes(24).toString('hex'); }
-
-function parseCookies(hdr) {
-  const out = {};
-  if (!hdr) return out;
-  hdr.split(';').forEach(function (p) {
-    const i = p.indexOf('=');
-    if (i > 0) out[p.slice(0, i).trim()] = p.slice(i + 1).trim();
-  });
-  return out;
-}
-function ehAutenticado(req) {
-  const tok = parseCookies(req.headers.cookie)['sess'];
-  return Boolean(tok && SESSOES.has(tok));
-}
-
-// ---------- HELPERS DE RESPOSTA ----------
-function json(res, code, obj) {
-  const corpo = JSON.stringify(obj);
-  res.writeHead(code, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-  });
-  res.end(corpo);
-}
-
-function readBody(req) {
-  return new Promise(function (resolve) {
-    let buf = '';
-    req.on('data', function (c) {
-      buf += c;
-      if (buf.length > 65536) { req.destroy(); resolve(null); }
-    });
-    req.on('end', function () {
-      try { resolve(buf ? JSON.parse(buf) : {}); }
-      catch (e) { resolve(null); }
-    });
-  });
-}
-
-// ---------- ROTAS ----------
-async function roteador(req, res) {
-  const cam = req.url.split('?')[0];
-  const aut = ehAutenticado(req);
-
-  // ---- página (pública) ----
-  if (req.method === 'GET' && cam === '/') {
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-    });
-    res.end(PAGINA);
-    return;
-  }
-
-  // ---- login (público) ----
-  if (req.method === 'POST' && cam === '/api/login') {
-    const b = await readBody(req);
-    if (b && b.user === ADMIN.user && b.pass === ADMIN.pass) {
-      const tok = novoToken();
-      SESSOES.add(tok);
-      if (SESSOES.size > 500) SESSOES.delete(SESSOES.values().next().value);
-      res.writeHead(200, {
-        'Set-Cookie': 'sess=' + tok + '; HttpOnly; Path=/; SameSite=Lax; Max-Age=86400',
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      res.end('{"ok":true}');
-    } else {
-      json(res, 401, { ok: false, erro: 'credenciais inválidas' });
-    }
-    return;
-  }
-
-  // ---- daqui para baixo: exige sessão ----
-  if (!aut) { json(res, 401, { ok: false, erro: 'não autenticado' }); return; }
-
-  if (req.method === 'POST' && cam === '/api/logout') {
-    const tok = parseCookies(req.headers.cookie)['sess'];
-    if (tok) SESSOES.delete(tok);
-    res.writeHead(200, {
-      'Set-Cookie': 'sess=; HttpOnly; Path=/; Max-Age=0',
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-    });
-    res.end('{"ok":true}');
-    return;
-  }
-
-  if (req.method === 'GET' && cam === '/api/state') {
-    json(res, 200, {
-      par: CONFIG.INST_ID,
-      preco: state.preco,
-      rsi: state.rsi,
-      pos: state.posicao,
-      realizado: Number(state.realizado.toFixed(2)),
-      ciclos: state.ciclos,
-      botLigado: state.botLigado,
-      modoReal: state.modoReal,
-      ultimaMsg: state.ultimaMsg,
-      serie: state.Serie,
-    });
-    return;
-  }
-
-  if (req.method === 'GET' && cam === '/api/trades') {
-    json(res, 200, { trades: tradeHistory });
-    return;
-  }
-
-  if (req.method === 'GET' && cam === '/api/logs') {
-    json(res, 200, { logs: botLogs });
-    return;
-  }
-
-  if (req.method === 'POST' && cam === '/api/power') {
-    const b = await readBody(req);
-    if (b && typeof b.on === 'boolean') {
-      state.botLigado = b.on;
-      log('INFO', b.on ? 'Bot LIGADO pelo painel' : 'Bot DESLIGADO pelo painel');
-      json(res, 200, { ok: true, botLigado: state.botLigado });
-    } else {
-      json(res, 400, { ok: false, erro: 'campo "on" (boolean) obrigatório' });
-    }
-    return;
-  }
-
-  json(res, 404, { ok: false, erro: 'rota inexistente' });
-}
-
-// ---------- SERVIDOR ----------
-const srv = http.createServer(function (req, res) {
-  roteador(req, res).catch(function (e) {
-    log('ERRO', 'HTTP: ' + (e && e.message));
-    try { json(res, 500, { ok: false, erro: 'erro interno' }); } catch (e2) { /* já respondeu */ }
-  });
-});
-
-srv.listen(PORT, function () {
-  console.log('✅ MoneyAI no ar → porta ' + PORT);
-});
-
-process.on('unhandledRejection', function (e) {
-  log('ERRO', 'Promise rejeitada: ' + (e && e.message));
-});
-
-// ═══════════ LIGA O MOTOR ═══════════
-startEngine();
-// ═══════════ FIM DO ARQUIVO ═══════════
+// ─────────── BLOCO 4 — SERVIDOR HTTP + ROTAS ───────────
+const http=require('http');
+const fs=require('fs');
+const PORT=process.env.PORT||3000;
+var SYSLOG=[];
+function slog(m){var l='['+new Date().toLocaleTimeString('pt-BR')+'] '+m;SYSLOG.push(l);if(SYSLOG.length>80)SYSLOG.shift();console.log(l);}
+function qs(req){return new URL(req.url,'http://localhost');}
+function clean(s){return String(s==null?'':s).replace(/[^\w.-]/g,'').slice(0,24);}
+function send(res,obj){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(obj));}
+function bad(res,msg){res.writeHead(401,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({err:msg}));}
+function rdBody(req){return new Promise(function(r){var b='';req.on('data',function(c){b+=c;if(b.length>64e3){req.destroy();r({});}});req.on('end',function(){try{r(JSON.parse(b||'{}'));}catch(e){r({});}});req.on('error',function(){r({});});});}
+function users(){return (typeof DB!=='undefined'&&DB&&DB.users)?DB.users:{};}
+function saveDB(){try{if(typeof save==='function'){save();}else if(typeof DB!=='undefined'){fs.writeFileSync('data.json',JSON.stringify(DB));}}catch(e){slog('⚠️ save falhou: '+e.message);}}
+function defCfg(){return{m15:0,rsiPeriod:9,rsiBuy:32,rsiPump:70,rsiPartial:38,rsiTarget:48,maxPos:3,tradeValue:50,stopWickPct:.5,maxTradesDay:12,hourStart:7,hourEnd:22,timeStopBars:2,lossStreak:3,coolDownMin:60};}
+function symbols(){return (typeof SYMBOLS!=='undefined'&&SYMBOLS&&SYMBOLS.length)?SYMBOLS.slice():['BTCUSDT','ETHUSDT'];}
+function mkt(){return (typeof getMkt==='function')?(getMkt()||{}):((typeof MKT!=='undefined')?(MKT||{}):{});}
+function priceOf(sym){var m=mkt();return (sym&&m[sym]&&m[sym].price)||null;}
+function ms(t){t=+t;if(t&&t>0&&t<1e11)return t*1000;return t;}
+function pick(o){var ks=[],i;for(i=1;i<arguments.length;i++)ks.push(arguments[i]);
+ for(i=0;i<ks.length;i++){var v=o[ks[i]];if(v!=null&&v!==''&&!isNaN(+v))return +v;}return null;}
+function rsiSeries(cl,per){per=+per||9;var out=[],i;
+ for(i=0;i<cl.length;i++)out.push(null);
+ if(cl.length<=per)return out;
+ var up=0,dn=0;
+ for(i=1;i<=per;i++){var d=cl[i]-cl[i-1];if(d>0)up+=d;else dn-=d;}
+ var au=up/per,ad=dn/per;
+ out[per]=100-100/(1+au/(ad||1e-9));
+ for(i=per+1;i<cl.length;i++){var d2=cl[i]-cl[i-1];au=(au*(per-1)+Math.max(d2,0))/per;ad=(ad*(per-1)+Math.max(-d2,0))/per;
+  out[i]=100-100/(1+au/(ad||1e-9));}
+ return out;}
+function u2s(us){if(!us.cfg)us.cfg=defCfg();if(!us.pos)us.pos=[];if(!Array.isArray(us.pos))us.pos=[];if(!us.trades)us.trades=[];if(!us.stats)us.stats={w:0,l:0,usdt:0};if(!us.logs)us.logs=[];if(!us.events)us.events=[];return us;}
+function auth(u,p){var us=users()[u];return (us&&p&&us.p===p)?u2s(us):null;}
+function num(v,def){v=+v;return (v==null||isNaN(v)||v<=0)?def:v;}
+function snap(us){var cfg=u2s(us).cfg,m=mkt();
+ var pos=(us.pos||[]).map(function(p){var now=p.now||((m[p.sym]&&m[p.sym].price)||0)||p.entry;var pnl=(now&&p.entry)?((now-p.entry)/p.entry*100):null;
+  return{sym:p.sym,qty:p.qty,entry:p.entry,now:now,stop:p.stop,pnl:pnl,partial:!!p.partial};});
+ var mkt2=symbols().map(function(s){var mi=m[s]||{};return{sym:s,price:mi.price,rsi:mi.rsi};}).filter(function(x){return x.price!=null;});
+ return{cfg:cfg,bal:us.bal||0,eq:(us.eq!=null?us.eq:(us.bal||0)),stats:us.stats||{w:0,l:0,usdt:0},pos:pos,
+  trades:(us.trades||[]).slice().reverse().slice(0,20),mkt:mkt2,pause:us.pause||0,run:!!us.run,
+  logs:(us.logs||[]).slice(-30),sys:SYSLOG.slice(-30)};}
+function modCfg(us,c){var g=u2s(us).cfg;
+ g.m15=c.m15?1:0;g.rsiPeriod=num(c.rsiPeriod,9);g.rsiBuy=num(c.rsiBuy,32);g.rsiPump=num(c.rsiPump,70);
+ g.rsiPartial=num(c.rsiPartial,38);g.rsiTarget=num(c.rsiTarget,48);
+ g.maxPos=Math.max(1,Math.min(6,num(c.maxPos,3)));g.tradeValue=num(c.tradeValue,50);
+ g.stopWickPct=num(c.stopWickPct,.5);g.maxTradesDay=num(c.maxTradesDay,12);
+ g.hourStart=Math.max(0,Math.min(23,num(c.hourStart,7)));g.hourEnd=Math.max(1,Math.min(24,num(c.hourEnd,22)));
+ g.timeStopBars=Math.max(1,Math.min(10,num(c.timeStopBars,2)));g.lossStreak=num(c.lossStreak,3);g.coolDownMin=num(c.coolDownMin,60);return g;}
+function chartData(us,sym){var cd=[];
+ try{if(typeof getCandles==='function')cd=getCandles(sym)||[];}catch(e){}
+ if(!cd.length&&typeof CANDLES!=='undefined'&&CANDLES&&CANDLES[sym])cd=CANDLES[sym].slice();
+ if(!cd.length&&typeof SERIES!=='undefined'&&SERIES&&SERIES[sym])cd=SERIES[sym].slice();
+ var candles=cd.slice(-500).map(function(c){
+  var t=ms(pick(c,'time','t','T','timestamp','openTime'));
+  var o=pick(c,'open','o'),h=pick(c,'high','h'),l=pick(c,'low','l'),cl=pick(c,'close','c','price');
+  if(cl!=null){if(o==null)o=cl;if(h==null)h=cl;if(l==null)l=cl;}
+  else if(o!=null)cl=o;else if(h!=null)cl=h;else if(l!=null)cl=l;
+  return{time:t,open:o,high:h,low:l,close:cl,rsi:(c.rsi!=null)?+c.rsi:null};})
+  .filter(function(c){return c.time>0&&c.close!=null;});
+ candles.sort(function(a,b){return a.time-b.time;});
+ var per=+(((us&&us.cfg&&us.cfg.rsiPeriod)||9));
+ if(candles.length){var rs=rsiSeries(candles.map(function(c){return c.close;}),per);
+  candles=candles.map(function(c,i){if(c.rsi==null)c.rsi=rs[i];return c;});}
+ var evs=[],src=((us&&us.events)||[]);
+ src.filter(function(e){return !e.sym||e.sym===sym;}).forEach(function(e){evs.push({t:ms(e.t||0),type:e.type,pnl:e.pnl});});
+ if(!evs.length&&us){(us.trades||[]).forEach(function(tr){
+  if(tr.sym!==sym&&tr.sym)return;
+  evs.push({t:ms(tr.ts||tr.t||tr.time||Date.now()),type:'stop',pnl:tr.pnl});});}
+ return{candles:candles.slice(-500),events:evs.slice(-200)};}
+const srv=http.createServer(function(req,res){
+ var q=qs(req),path=q.pathname,u=clean(q.searchParams.get('u')),p=q.searchParams.get('p')||'';
+ if(path==='/'||path==='/index.html'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(PAGE);return;}
+ if(path==='/favicon.ico'){res.writeHead(204);res.end();return;}
+ if(path==='/api/symbols'){send(res,{symbols:symbols()});return;}
+ if(path==='/api/chart'){var sym=clean(q.searchParams.get('symbol'))||symbols()[0]||'BTCUSDT';send(res,chartData(users()[u],sym));return;}
+ if(path==='/api/login'){
+  rdBody(req).then(function(o){
+   var uu=clean(o.u),pp=String(o.p||'');
+   if(!uu||uu.length<2)return bad(res,'usuário inválido (mín. 2 caracteres)');
+   if(pp.length<4)return bad(res,'senha inválida (mín. 4 caracteres)');
+   var U=users();
+   if(o.novo){
+    if(U[uu])return bad(res,'usuário já existe — entre sem "criar conta"');
+    U[uu]=u2s({p:pp,bal:300,eq:300,run:false,pause:0});
+    saveDB();slog('🆕 conta criada: '+uu);return send(res,{ok:true});}
+   var al=U[uu];
+   if(!al||al.p!==pp){slog('🚫 login NEGADO p/ "'+uu+'"');return bad(res,'usuário ou senha errados');}
+   u2s(al);slog('🔓 login ok: '+uu);send(res,{ok:true});});return;}
+ if(path.indexOf('/api/')!==0){send(res,{err:'rota desconhecida'});return;}
+ var us=auth(u,p);
+ if(!us){bad(res,'auth');return;}
+ if(path==='/api/state'){send(res,snap(us));return;}
+ if(path==='/api/run'){
+  rdBody(req).then(function(o){us.run=!!o.on;
+   us.logs.push(us.run?'▶ robô INICIADO':'⏹ robô PARADO');us.logs=us.logs.slice(-40);
+   saveDB();slog((us.run?'▶ ':'⏹ ')+'usuário '+u);send(res,{ok:true});});return;}
+ if(path==='/api/cfg'){
+  rdBody(req).then(function(o){modCfg(us,o||{});saveDB();
+   us.logs.push('⚙️ config salva');us.logs=us.logs.slice(-40);
+   send(res,{ok:true});});return;}
+ if(path==='/api/close'){
+  rdBody(req).then(function(o){var sym=clean(o.sym);
+   if(typeof closePos==='function'){closePos(u,sym);}
+   else{var i=(us.pos||[]).findIndex(function(x){return x.sym===sym;});
+    if(i>=0){var pos=us.pos.splice(i,1)[0],now=priceOf(sym)||pos.entry;
+     var pnl=pos.entry?((now-pos.entry)/pos.entry*100):0;
+     us.bal=(us.bal||0)+((pos.qty||0)*(now||pos.entry||0));
+     us.trades.push({sym:sym,pnl:+(pnl||0).toFixed(2),reason:'manual'});
+     us.stats.usdt=(us.stats.usdt||0)+((pos.qty||0)*((now||pos.entry||0)-(pos.entry||0)));
+     if(pnl>=0)us.stats.w++;else us.stats.l++;
+     us.events.push({t:Date.now(),type:'stop',pnl:+(pnl||0).toFixed(2),sym:sym});}}
+   us.logs.push('❌ posição '+sym+' fechada manualmente');us.logs=us.logs.slice(-40);
+   saveDB();send(res,{ok:true});});return;}
+ bad(res,'rota inválida');});
+srv.listen(PORT,'0.0.0.0',function(){slog('✅ MoneyAI no ar → porta '+PORT);});
+process.on('uncaughtException',function(e){slog('💥 não crashei (uncaught): '+e.message);});
+process.on('unhandledRejection',function(e){slog('💥 não crashei (rejection): '+(e&&e.message?e.message:e));});
+// ⛔ FIM DO BLOCO 4 — ARQUIVO COMPLETO 🏁
