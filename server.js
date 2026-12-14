@@ -235,6 +235,17 @@ app.post('/api/cfg',auth,function(req,res){
  save();
  res.json({ok:true});
 });
+app.get('/api/candles',auth,function(req,res){
+ var sym=String((req.query&&req.query.sym)||'BTC-USDT').toUpperCase();
+ if(SYMBOLS.indexOf(sym)<0){return res.json({ok:false,err:'par invalido'});}
+ getCandles(sym).then(function(cd){
+  var us=DB.users[req.user];
+  var trs=[],evs=[];
+  if(us&&us.trades){trs=us.trades.filter(function(t){return t.sym===sym;}).slice(-40);}
+  if(us&&us.events){evs=us.events.filter(function(e){return e.sym===sym;}).slice(-60);}
+  res.json({ok:true,sym:sym,candles:cd.slice(-120),trades:trs,events:evs});
+ });
+});
 app.use(function(req,res){res.status(404).send('MoneyAI v10');});
 app.listen(PORT(),'0.0.0.0',function(){console.log('MoneyAI no ar - porta '+(process.env.PORT||3000));});
 function PORT(){return process.env.PORT||3000;}
