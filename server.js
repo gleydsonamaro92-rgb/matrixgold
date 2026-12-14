@@ -1,4 +1,4 @@
-// MoneyAI v8.9 — arquivo completo e revisado
+// MoneyAI v9.0 — correção do SyntaxError do cliente + diagnóstico visível
 // ═══════════ BLOCO 1 — DADOS + MERCADO + ROBÔ ═══════════
 const fs=require('fs');
 const https=require('https');
@@ -66,7 +66,7 @@ async function tick(){
   if(j&&Array.isArray(j)){
    var map={};
    j.forEach(function(t){map[t.symbol]=+t.price;});
-   SYMBOLS.forEach(function(s){if(map[s]!==undefined){MKT[s]={price:map[s],rsi:(MKT[s]&&MKT[s].rsi)||null};}});
+   SYMBOLS.forEach(function(s){if(map[s]!==undefined){MKT[s]={price:map[s],rsi:(MKT[s]&&MKT[s].rsi)||null;};}});
   }
   var names=Object.keys(DB.users);
   for(var ui=0;ui<names.length;ui++){
@@ -184,6 +184,7 @@ label{font-size:12px;color:var(--sub);display:block;margin:8px 0 3px}
 .brow{display:flex;gap:8px}
 .brow button{flex:1;padding:11px;font-size:14px}
 .bprime{background:linear-gradient(90deg,var(--a1),var(--a2));color:#041423}
+.ver{color:var(--sub);font-size:10px;text-align:center;margin-top:10px}
 #app{max-width:1080px;margin:0 auto;padding:14px}
 header{display:flex;align-items:center;justify-content:space-between;padding:10px 4px}
 .brand{display:flex;align-items:center;gap:10px;font-size:18px}
@@ -224,7 +225,8 @@ button[data-sym]{background:none;color:var(--dn);font-size:13px;padding:2px 6px}
   <input id="lu" placeholder="usuário">
   <input id="lp" type="password" placeholder="senha">
   <div class="lerr" id="lerr"></div>
-  <div class="brow"><button id="bLog" class="bprime">Entrar</button><button id="bNew">Criar conta</button></div>
+  <div class="brow"><button id="bLog" class="bprime" onclick="lgin(false)">Entrar</button><button id="bNew" onclick="lgin(true)">Criar conta</button></div>
+  <div class="ver" id="verTag">carregando…</div>
  </div>
 </div>
 <div id="app" style="display:none">
@@ -272,12 +274,14 @@ button[data-sym]{background:none;color:var(--dn);font-size:13px;padding:2px 6px}
 <div id="tab-logs" class="tab"><div class="card"><h3>🗒 robô</h3><pre id="logsMe" class="pre"></pre></div><div class="card"><h3>🖥 sistema</h3><pre id="logsSys" class="pre"></pre></div></div>
 </div>
 <script>
+var NL=String.fromCharCode(10);
 var U='',P='',state=null,cfgOn=false;
 var ch1=null,ch2=null,cs1=null,rsr=null,libLoaded=false;
 function $(id){return document.getElementById(id);}
 function fmt(n,d){return (n==null)?'—':(+n).toFixed((d==null)?2:d);}
 function hhmm(t){return new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});}
 function api(p,o){return fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o||{})}).then(function(r){return r.json();});}
+window.onerror=function(m){var e=$('lerr');if(e){e.textContent='ERRO JS: '+m;}return false;};
 function boot(){$('login').style.display='none';$('app').style.display='block';poll();setInterval(poll,10000);}
 function fail(m){localStorage.removeItem('moneyai');$('app').style.display='none';$('login').style.display='flex';$('lerr').textContent=m;}
 function poll(){
@@ -314,8 +318,8 @@ function render(){
   pt+='<tr><td>'+p.sym+'</td><td>'+fmt(p.qty,4)+'</td><td>'+fmt(p.entry,4)+'</td><td>'+fmt(p.now,4)+'</td><td>'+fmt(p.stop,4)+'</td><td class="'+(p.pnl>=0?'g':'r')+'">'+(p.pnl==null?'—':(p.pnl>=0?'+':'')+fmt(p.pnl)+'%')+'</td><td><button data-sym="'+p.sym+'">fechar</button></td></tr>';
  });
  $('posTb').innerHTML='<table>'+pt+'</table>';
- $('logsMe').textContent=(state.logs||[]).join('\n')||'—';
- $('logsSys').textContent=(state.sys||[]).join('\n')||'—';
+ $('logsMe').textContent=(state.logs||[]).join(NL)||'—';
+ $('logsSys').textContent=(state.sys||[]).join(NL)||'—';
  if($('tab-cfg').classList.contains('on')&&!cfgOn){
   cfgOn=true;
   $('c15').checked=!!cfg.m15;$('cPer').value=cfg.rsiPeriod;$('cBuy').value=cfg.rsiBuy;
@@ -336,15 +340,17 @@ function saveCfg(){
  api('/api/cfg?u='+encodeURIComponent(U)+'&p='+encodeURIComponent(P),{m15:$('c15').checked?1:0,rsiPeriod:+$('cPer').value,rsiBuy:+$('cBuy').value,rsiPartial:+$('cParc').value,rsiTarget:+$('cTgt').value,maxPos:+$('cMax').value,tradeValue:+$('cVal').value,stopWickPct:+$('cWick').value,maxTradesDay:+$('cDay').value,timeStopBars:+$('cTStop').value,lossStreak:+$('cLoss').value,coolDownMin:+$('cCool').value,hourStart:+$('cHStart').value,hourEnd:+$('cHEnd').value});
 }
 function lgin(novo){
- U=$('lu').value.trim();P=$('lp').value;
- if(!U||!P){$('lerr').textContent='preencha usuário e senha';return;}
- if(U.indexOf('|')>=0){$('lerr').textContent='usuário não pode ter |';return;}
- $('lerr').textContent='…';
- api('/api/login',{u:U,p:P,novo:!!novo})
- .then(function(j){
-  if(j&&j.ok){localStorage.moneyai=U+'|'+P;boot();}
-  else{$('lerr').textContent=(j&&j.err)?j.err:'erro';}
- }).catch(function(){$('lerr').textContent='falha de conexão';});
+ try{
+  U=$('lu').value.trim();P=$('lp').value;
+  if(!U||!P){$('lerr').textContent='preencha usuário e senha';return;}
+  if(U.indexOf('|')>=0){$('lerr').textContent='usuário não pode ter |';return;}
+  $('lerr').textContent='…';
+  api('/api/login',{u:U,p:P,novo:!!novo})
+  .then(function(j){
+   if(j&&j.ok){localStorage.moneyai=U+'|'+P;boot();}
+   else{$('lerr').textContent=(j&&j.err)?j.err:'erro';}
+  }).catch(function(){$('lerr').textContent='falha de conexão';});
+ }catch(e){$('lerr').textContent='ERRO: '+e;}
 }
 function loadLib(){
  return new Promise(function(res){
@@ -420,16 +426,7 @@ document.addEventListener('DOMContentLoaded',function(){
  $('lu').onkeydown=function(e){if(e.key==='Enter'){lgin(false);}};
  $('lp').onkeydown=function(e){if(e.key==='Enter'){lgin(false);}};
  var nb=document.querySelectorAll('nav button');
- nb[0].onclick=function(){
-  var t=this.getAttribute('data-t');
-  for(var i=0;i<nb.length;i++){nb[i].classList.remove('on');}
-  this.classList.add('on');
-  var tbs=document.querySelectorAll('.tab');
-  for(var m=0;m<tbs.length;m++){tbs[m].classList.remove('on');}
-  $('tab-'+t).classList.add('on');
-  if(t==='grafico'){openChart();}
- };
- for(var i=1;i<nb.length;i++){
+ for(var i=0;i<nb.length;i++){
   nb[i].onclick=function(){
    var t=this.getAttribute('data-t');
    for(var k=0;k<nb.length;k++){nb[k].classList.remove('on');}
@@ -445,6 +442,7 @@ document.addEventListener('DOMContentLoaded',function(){
  });
  var sv=(localStorage.moneyai||'').split('|');
  if(sv.length===2&&sv[0]&&sv[1]){U=sv[0];P=sv[1];boot();}
+ $('verTag').textContent='v9.0 · javascript OK';
 });
 </script></body></html>`;
 
@@ -497,9 +495,8 @@ function modCfg(us,c){
  return g;
 }
 function snap(us){
- var m=MKT;
  var pos=(us.pos||[]).map(function(p){
-  var now=p.now||((m[p.sym]&&m[p.sym].price)||p.entry)||0;
+  var now=p.now||((MKT[p.sym]&&MKT[p.sym].price)||p.entry)||0;
   var pnl=(now&&p.entry)?((now-p.entry)/p.entry*100):null;
   return {sym:p.sym,qty:p.qty,entry:p.entry,stop:p.stop,now:now,pnl:pnl};
  });
