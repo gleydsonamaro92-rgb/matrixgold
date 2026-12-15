@@ -252,6 +252,128 @@ app.get('/api/health',function(req,res){
  .then(function(cd){out.candles_n=(cd&&cd.length)||0;res.json(out);})
  .catch(function(e){out.okx_err=String((e&&e.message)||e);res.json(out);});
 });
+// MoneyAI v12 - AI Core
+function aiRsi(cl,per){
+ if(cl.length<=per){return null;}
+ var g=0,l=0,d,ag,al;
+ for(var i=1;i<=per;i++){d=cl[i]-cl[i-1];if(d>0){g+=d;}else{l-=d;}}
+ ag=g/per;al=l/per;
+ for(i=per+1;i<cl.length;i++){d=cl[i]-cl[i-1];ag=(ag*(per-1)+(d>0?d:0))/per;al=(al*(per-1)+(d<0?-d:0))/per;}
+ return 100-100/(1+ag/(al+1e-9));
+}
+var AICache={};
+function aiSym(sym){
+ var now=Date.now();
+ if(AICache[sym]&&now-AICache[sym].t<30000){return Promise.resolve(AICache[sym].cd);}
+ return getCandles(sym).then(function(cd){AICache[sym]={t:now,cd:cd};return cd;});
+}
+function aiCalc(cd){
+ if(!cd||cd.length<50){return null;}
+ var n=cd.length,cl=[],i;
+ for(i=0;i<n;i++){cl.push(cd[i].close);}
+ var last=cl[n-1];
+ var rsi=aiRsi(cl.slice(-80),7);
+ var chg3=(last/cl[n-4]-1)*100;
+ var chg10=(last/cl[n-11]-1)*100;
+ var red=0;
+ for(i=n-1;i>=(n-4);i--){if(cd[i].close<cd[i].open){red++;}}
+ var bounce=(cd[n-1].close>cd[n-1].open)?1:0;
+ var s=0;
+ s+=35*Math.max(0,(60-Math.min(60,rsi))/40);
+ s+=25*Math.max(0,-chg3/1.2);
+ s+=20*Math.max(0,-chg10/3);
+ s+=10*Math.min(3,red)/3;
+ s+=10*bounce;
+ return {score:Math.min(100,Math.round(s)),rsi:+(rsi==null?0:rsi).toFixed(1),chg3:+chg3.toFixed(2),chg10:+chg10.toFixed(2),red:red};
+}
+function aiAll(){
+ var arr=[];
+ return Promise.all(SYMBOLS.map(function(s){
+  return aiSym(s).then(function(cd){
+   var c=aiCalc(cd);
+   if(c){c.sym=s;arr.push(c);}
+  });
+ })).then(function(){
+  arr.sort(function(a,b){return b.score-a.score;});
+  return arr;
+ });
+}
+app.get('/api/ai/status',auth,function(req,res){
+ aiAll().then(function(a){
+  res.json({ok:true,items:a});
+ });
+});
+app.post('/api/ai/toggle',auth,function(req,res){
+ var us=DB.users[req.user];
+ if(!us){return res.json({ok:false});}
+ us.ai=!(us&&us.ai);
+ save();
+ res.json({ok:true,on:!!us.ai});
+});
+var aiCooldown={};
+function aiManage(us,now){
+ (us.pos||[]).forEach(function(p){
+  if(!p.ai){return;}
+  var pr=(MKT[p.sym]&&MKT[p.sym].price)||p.entry;
+  p.now=pr;
+  var chg=(pr/p.entry-1)*100;
+  var age=(now-p.t)/60000;
+  if(chg<=-0.5||chg>=0.7||age>=4){
+   var pnl=(pr-p.entry)*p.qty;
+   if(!us.trades){us.trades=[];}
+   us.trades.push({sym:p.sym,entry:p.entry,exit:pr,qty:p.qty,pnl:+pnl.toFixed(4),ts:Date.now(),entryTs:p.t,reason:chg>=0.7?'alvo IA':'stop IA'});
+   us.pos=(us.pos||[]).filter(function(x){return x!==p;});
+   aiCooldown[p.sym]=Date.now();
+   log(us,'IA fechou '+p.sym+' ('+(chg>=0.7?'WIN':'LOSS')+' '+chg.toFixed(2)+'%)');
+  }
+ });
+}
+function aiOpen(us,scores){
+ var userPos=us.pos||[];
+ if(userPos.length>=4){return;}
+ for(var i=0;i<userPos.length;i++){
+  for(var k=i+1;k<userPos.length;k++){
+   if(userPos[i].sym===userPos[k].sym){return;}
+  }
+ }
+ if(!us.bal||us.bal<60){return;}
+ var now=Date.now();
+ if(aiCooldown._lastTrade&&now-aiCooldown._lastTrade<30000){return;}
+ var cand=null,j;
+ for(j=0;j<scores.length;j++){
+  if(scores[j].score>=78&&scores[j].rsi<=58&&!(aiCooldown[scores[j].sym]&&now-aiCooldown[scores[j].sym]<60000)){
+   cand=scores[j];break;
+  }
+ }
+ if(!cand){return;}
+ var pr=(MKT[cand.sym]&&MKT[cand.sym].price)||0;
+ if(!pr){return;}
+ var usdt=Math.min(50,us.bal*0.1);
+ var q=usdt/pr;
+ us.pos=userPos.concat([{sym:cand.sym,qty:+q.toFixed(6),entry:pr,now:pr,t:Date.now(),partial:false,ai:true}]);
+ us.events=us.events||[];
+ us.events.push({t:Date.now(),type:'buy',sym:cand.sym,price:pr});
+ log(us,'IA comprou '+cand.sym+' @ '+pr+' (score '+cand.score+')');
+ aiCooldown._lastTrade=now;
+}
+setInterval(function(){
+ var now=Date.now();
+ Object.keys(DB.users).forEach(function(u){
+  var us=DB.users[u];
+  if(!us||!(us.pos)&&!us.trades){return;}
+  if(us&&us.ai){
+   aiManage(us,now);
+   aiAll().then(function(s){
+    aiOpen(us,scores2arrFix(scores));
+    save();
+   });
+  }
+ });
+ if(Object.keys(DB.users).length){
+  save();
+ }
+ function scores2arrFix(s){return s;}
+},15000);
 app.get('/api/candles',auth,function(req,res){
  var sym=String((req.query&&req.query.sym)||'BTC-USDT').toUpperCase();
  if(SYMBOLS.indexOf(sym)<0){return res.json({ok:false,err:'par invalido'});}
