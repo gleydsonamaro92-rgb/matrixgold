@@ -323,8 +323,49 @@ function loadChart(){
 }
 var chSelEl=$('chSel');
 if(chSelEl){chSelEl.onchange=loadChart;}
-setInterval(function(){if(TK){load();loadChart();}},10000);
-if(TK){startApp();loadChart();}
+setInterval(function(){if(TK){load();loadChart();loadRadar();loadAI();}},10000);
+if(TK){startApp();loadChart();loadRadar();}
+// MoneyAI v12 - IA
+function aiText(id){
+ return document.getElementById(id);
+}
+function loadAI(){
+ if(!TK){return;}
+ fetch('/api/ai/status',{headers:{'X-Token':TK}})
+ .then(function(r){return r.json();})
+ .then(function(j){
+  if(!j||!j.ok){return;}
+  var say=document.getElementById('aiSay'),list=document.getElementById('aiList');
+  if(!say){return;}
+  var top=j.items[0];
+  if(top&&top.score>=78){say.textContent='🚀 ENTRANDO AGORA em '+top.sym+' (score '+top.score+')';}
+  else if(top){say.textContent='🎯 Próxima entrada provável: '+top.sym+' (score '+top.score+'/'+top.rsi+') — '+(78-top.score)+' pontos para o gatilho';}
+  if(list){
+   var h='';
+   j.items.forEach(function(it){
+    var col=it.score>=78?'#00ff9d':(it.score>=60?'#00e5ff':'#33507f');
+    h+='<div class="row" style="justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line);cursor:pointer;" data-sym3="'+it.sym+'">'
+    +'<span style="font-size:12px;">'+it.sym+'</span>'
+    +'<span style="flex:1;height:6px;background:#0a1c3a;border-radius:3px;margin:0 8px;position:relative;"><span style="position:absolute;left:0;top:0;bottom:0;width:'+it.score+'%;background:'+col+';border-radius:3px;"></span></span>'
+    +'<span style="font-size:11px;color:var(--mut);">'+it.score+'</span></div>';
+   });
+   list.innerHTML=h;
+  }
+ })
+ .catch(function(){});
+}
+(function(){
+ var b=aiText('aiBtn');
+ if(b){b.onclick=function(){
+  fetch('/api/ai/toggle',{method:'POST',headers:{'X-Token':TK}})
+  .then(function(r){return r.json();})
+  .then(function(j){
+   if(j&&j.ok){b.textContent=j.on?'⏸ Desativar IA':'🧠 Ativar IA turbo';loadAI();}
+  });
+ };}
+ var rb=aiText('realBtn');
+ if(rb){rb.onclick=function(){alert('Conta real: exige chaves de API da OKX + análise de risco. Decidimos juntos quando chegarmos lá.');};}
+})();
 // MoneyAI v11.1 - PATCH 6.2 (protege TODOS os campos com rascunho)
 (function(){
  var foot=document.getElementById('foot');
