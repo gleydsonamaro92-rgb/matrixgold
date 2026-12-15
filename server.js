@@ -1,3 +1,9 @@
+'use strict';
+const crypto = require('crypto');
+
+// ═══════════════════════════════════════════════════════════
+//  MoneyAI — server.js : BLOCO 1/4 — MOTOR DE TRADING (OKX + RSI)
+// ...
 // ═══════════════════════════════════════════════════════════
 //  MoneyAI — server.js : BLOCO 1/4 — MOTOR DE TRADING (OKX + RSI)
 //  v1.1 — msg de status atualiza a cada ciclo
