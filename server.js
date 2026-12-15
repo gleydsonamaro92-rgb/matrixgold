@@ -235,6 +235,23 @@ app.post('/api/cfg',auth,function(req,res){
  save();
  res.json({ok:true});
 });
+// MoneyAI v11.4 - diagnostico
+app.get('/ping',function(req,res){
+ var p={};SYMBOLS.forEach(function(s){p[s]=(MKT[s]&&MKT[s].price)||null;});
+ res.json({ok:true,uptime_min:+(process.uptime()/60).toFixed(1),prices:p});
+});
+app.get('/api/health',function(req,res){
+ var out={uptime_min:+(process.uptime()/60).toFixed(1),prices:{},okx_http:null,okx_len:null,okx_err:null,candles_n:null};
+ SYMBOLS.forEach(function(s){out.prices[s]=(MKT[s]&&MKT[s].price)||null;});
+ fetch('https://www.okx.com/api/v5/market/tickers?instType=SPOT')
+ .then(function(r){out.okx_http=r.status;return r.text();})
+ .then(function(t){
+  out.okx_len=t.length;
+  return getCandles('BTC-USDT');
+ })
+ .then(function(cd){out.candles_n=(cd&&cd.length)||0;res.json(out);})
+ .catch(function(e){out.okx_err=String((e&&e.message)||e);res.json(out);});
+});
 app.get('/api/candles',auth,function(req,res){
  var sym=String((req.query&&req.query.sym)||'BTC-USDT').toUpperCase();
  if(SYMBOLS.indexOf(sym)<0){return res.json({ok:false,err:'par invalido'});}
