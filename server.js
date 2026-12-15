@@ -1,6 +1,3 @@
-'use strict';
-const crypto = require('crypto');
-
 // ═══════════════════════════════════════════════════════════
 //  MoneyAI — server.js : BLOCO 1/4 — MOTOR DE TRADING (OKX + RSI)
 // ...
