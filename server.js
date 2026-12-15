@@ -1,67 +1,182 @@
-// MoneyAI v11 - BLOCO 1/3 (OKX)
-const fs=require('fs');
-const https=require('https');
-const SYMBOLS=['BTC-USDT','ETH-USDT','SOL-USDT','BNB-USDT','XRP-USDT','DOGE-USDT'];
-var DB={users:{}};
-try{if(fs.existsSync('data.json')){DB=JSON.parse(fs.readFileSync('data.json','utf8'));}}catch(e){DB={users:{}};}
-if(!DB.users){DB.users={};}
-function save(){try{fs.writeFileSync('data.json',JSON.stringify(DB));}catch(e){}}
-setInterval(function(){try{save();}catch(e){}},20000);
-function log(us,msg){us.logs=us.logs||[];us.logs.push(String(msg));if(us.logs.length>40){us.logs=us.logs.slice(-40);}}
-function defCfg(){return{rsiPeriod:9,rsiBuy:32,rsiPartial:38,rsiTarget:48,maxPos:3,tradeValue:50,stopPct:0.5,maxTradesDay:12,hourStart:7,hourEnd:22,timeStopBars:2,lossStreak:3,coolDownMin:60};}
-function jget(url){
- return new Promise(function(res){
-  var ok=false;
-  function fin(v){if(ok){return;}ok=true;res(v);}
-  try{
-   var r=https.get(url,function(resp){
-    var b='';
-    resp.on('data',function(c){b+=c;});
-    resp.on('end',function(){try{fin(JSON.parse(b));}catch(e){fin(null);}});
-   });
-   r.on('error',function(){fin(null);});
-   r.setTimeout(6000,function(){r.destroy();fin(null);});
-  }catch(e){fin(null);}
- });
+// ═══════════════════════════════════════════════════════════
+//  MoneyAI — server.js : BLOCO 1/4 — MOTOR DE TRADING (OKX + RSI)
+//  v1.1 — msg de status atualiza a cada ciclo
+// ═══════════════════════════════════════════════════════════
+'use strict';
+const crypto = require('crypto');
+
+// ---------- CONFIG (variáveis de ambiente do Render) ----------
+const CONFIG = {
+  INST_ID:    process.env.OKX_INST || 'BTC-USDT',
+  BAR:        process.env.OKX_BAR  || '15m',
+  RSI_PERIOD: 14,
+  RSI_VENDA:  70,   // RSI acima disso → fecha a posição
+  RSI_COMPRA: 30,   // RSI abaixo disso → abre posição
+  TRADE_USDT: Number(process.env.TRADE_USDT || 100),
+  CICLO_MS:   Number(process.env.CICLO_MS  || 60000),
+};
+
+const OKX = {
+  KEY:    process.env.OKX_API_KEY        || '',
+  SECRET: process.env.OKX_API_SECRET     || '',
+  PASS:   process.env.OKX_API_PASSPHRASE || '',
+  BASE:   'https://www.okx.com',
+};
+
+const MODO_REAL = Boolean(OKX.KEY && OKX.SECRET && OKX.PASS);
+
+// ---------- ESTADO GLOBAL (compartilhado com Bloco 4) ----------
+const state = {
+  botLigado: true,
+  modoReal:  MODO_REAL,
+  preco:     null,
+  rsi:       null,
+  posicao:   null,      // { entrada, qtd, abertura }
+  realizado: 0,
+  ciclos:    0,
+  abertoEm:  Date.now(),
+  ultimaMsg: 'inicializando…',
+  Serie:     [],
+};
+
+const tradeHistory = [];  // { t, tipo:'BUY'|'SELL', preco, qtd, motivo, pnl }
+const botLogs = [];       // { t, nivel, msg }
+
+function log(nivel, msg) {
+  botLogs.unshift({ t: Date.now(), nivel, msg });
+  if (botLogs.length > 300) botLogs.length = 300;
+  console.log(`[${nivel}] ${msg}`);
 }
-var CANDLES={};
-function kparse(k){return{time:+k[0],open:+k[1],high:+k[2],low:+k[3],close:+k[4]};}
-async function getCandles(sym){
- var m=Math.floor(Date.now()/60000);
- if(CANDLES[sym]&&CANDLES[sym].m===m){return CANDLES[sym].data;}
- var j=await jget('https://aws.okx.com/api/v5/market/candles?instId='+sym+'&bar=1m&limit=300');
- if(j&&j.data&&Array.isArray(j.data)&&j.data.length>0){
-  var d=[];
-  for(var i=j.data.length-1;i>=0;i--){d.push(kparse(j.data[i]));}
-  CANDLES[sym]={m:m,data:d};
-  return d;
- }
- if(CANDLES[sym]&&CANDLES[sym].data){return CANDLES[sym].data;}
- return [];
+
+// ---------- INDICADOR: RSI (suavização de Wilder) ----------
+function calculateRSI(closes, period = CONFIG.RSI_PERIOD) {
+  if (!Array.isArray(closes) || closes.length < period + 1) return null;
+  let g = 0, l = 0;
+  for (let i = 1; i <= period; i++) {
+    const d = closes[i] - closes[i - 1];
+    if (d > 0) g += d; else l -= d;
+  }
+  let medG = g / period, medL = l / period;
+  for (let i = period + 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    medG = (medG * (period - 1) + Math.max(d, 0)) / period;
+    medL = (medL * (period - 1) + Math.max(-d, 0)) / period;
+  }
+  if (medL === 0) return 100;
+  return 100 - 100 / (1 + medG / medL);
 }
-function rsiCalc(cl,per){
- per=per||9;
- var out=[];
- for(var i=0;i<cl.length;i++){out.push(null);}
- if(cl.length<=per){return out;}
- var g=0,l=0,ag,al,d;
- for(i=1;i<=per;i++){d=cl[i]-cl[i-1];if(d>0){g+=d;}else{l-=d;}}
- ag=g/per;al=l/per;
- out[per]=100-100/(1+ag/(al+1e-9));
- for(i=per+1;i<cl.length;i++){
-  d=cl[i]-cl[i-1];
-  ag=(ag*(per-1)+(d>0?d:0))/per;
-  al=(al*(per-1)+(d<0?-d:0))/per;
-  out[i]=100-100/(1+ag/(al+1e-9));
- }
- return out;
+
+// ---------- OKX: candles (API pública, sem chave) ----------
+async function fetchCandles(limit = 100) {
+  const path = `/api/v5/market/candles?instId=${CONFIG.INST_ID}&bar=${CONFIG.BAR}&limit=${limit}`;
+  const res = await fetch(OKX.BASE + path);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const json = await res.json();
+  if (json.code !== '0' || !Array.isArray(json.data)) {
+    throw new Error('OKX ' + json.code + ': ' + (json.msg || 'erro desconhecido'));
+  }
+  // OKX retorna do mais novo → mais antigo; invertemos
+  return { closes: json.data.map(c => Number(c[4])).reverse() };
 }
-var MKT={};
-function tradesHoje(us){
- var ini=new Date();ini.setHours(0,0,0,0);
- return (us.trades||[]).filter(function(t){return (t.ts||0)>=ini.getTime();}).length;
+
+// ---------- OKX: requisição assinada (ordens reais) ----------
+async function okxRequest(method, path, body = '') {
+  const ts = new Date().toISOString();
+  const pre = ts + method + path + body;
+  const sign = crypto.createHmac('sha256', OKX.SECRET).update(pre).digest('base64');
+  const res = await fetch(OKX.BASE + path, {
+    method,
+    headers: {
+      'OK-ACCESS-KEY': OKX.KEY,
+      'OK-ACCESS-SIGN': sign,
+      'OK-ACCESS-TIMESTAMP': ts,
+      'OK-ACCESS-PASSPHRASE': OKX.PASS,
+      'Content-Type': 'application/json',
+    },
+    body: body || undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (json.code !== '0') throw new Error('OKX ordem: ' + (json.msg || json.code));
+  return json;
 }
-// === FIM BLOCO 1/3 ===
+
+async function enviarOrdemOKX(side, qtd) {
+  return okxRequest('POST', '/api/v5/trade/order', JSON.stringify({
+    instId: CONFIG.INST_ID,
+    tdMode: 'cash',
+    side,            // 'buy' | 'sell'
+    ordType: 'market',
+    sz: String(qtd),
+  }));
+}
+
+// ---------- REGISTRO DE TRADES ----------
+function registrarTrade(tipo, preco, qtd, motivo, pnl) {
+  tradeHistory.unshift({ t: Date.now(), tipo, preco, qtd, motivo, pnl: pnl === undefined ? null : pnl });
+  if (tradeHistory.length > 200) tradeHistory.length = 200;
+}
+
+// ---------- ABRIR / FECHAR POSIÇÃO ----------
+async function abrirPosicao(preco) {
+  const qtd = CONFIG.TRADE_USDT / preco;
+  if (MODO_REAL) await enviarOrdemOKX('buy', qtd);
+  state.posicao = { entrada: preco, qtd, abertura: Date.now() };
+  registrarTrade('BUY', preco, qtd, `RSI ${state.rsi} ≤ ${CONFIG.RSI_COMPRA}`);
+  state.ultimaMsg = `Compra de ${CONFIG.TRADE_USDT} USDT executada @ ${preco}`;
+  log('TRADE', `COMPRA ${qtd.toFixed(8)} ${CONFIG.INST_ID} @ ${preco} (RSI ${state.rsi.toFixed(1)})`);
+}
+
+async function fecharPosicao(preco, motivo) {
+  const p = state.posicao;
+  const pnl = (preco - p.entrada) * p.qtd;
+  if (MODO_REAL) await enviarOrdemOKX('sell', p.qtd);
+  state.posicao = null;
+  state.realizado += pnl;
+  registrarTrade('SELL', preco, p.qtd, motivo, pnl);
+  state.ultimaMsg = `Venda executada: ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USDT (${motivo})`;
+  log('TRADE', `VENDA @ ${preco} — resultado ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USDT (${motivo})`);
+}
+
+// ---------- MOTOR PRINCIPAL (ciclo de decisão) ----------
+let engineTimer = null;
+
+async function engineCycle() {
+  if (!state.botLigado) return;
+  try {
+    const { closes } = await fetchCandles();
+    const preco = closes[closes.length - 1];
+    const rsi = calculateRSI(closes);
+    state.preco = preco;
+    state.rsi = rsi;
+    state.ciclos++;
+    state.Serie.push({ t: Date.now(), preco, rsi });
+    if (state.Serie.length > 240) state.Serie.shift();
+    if (rsi === null) { log('WARN', 'Candles insuficientes para RSI'); return; }
+
+    // ⭐ v1.1 — mensagem viva de status (a cada ciclo)
+    state.ultimaMsg = state.posicao
+      ? `Em posição @ ${state.posicao.entrada} — vende com RSI ≥ ${CONFIG.RSI_VENDA}`
+      : `Vigilando: compra quando RSI ≤ ${CONFIG.RSI_COMPRA} · RSI atual ${rsi.toFixed(1)}`;
+
+    if (state.posicao) {
+      if (rsi >= CONFIG.RSI_VENDA) await fecharPosicao(preco, `RSI ${rsi.toFixed(1)} ≥ ${CONFIG.RSI_VENDA}`);
+    } else if (rsi <= CONFIG.RSI_COMPRA) {
+      await abrirPosicao(preco);
+    }
+  } catch (e) {
+    log('ERRO', e.message);
+  }
+}
+
+function startEngine() {
+  if (engineTimer) return;
+  engineCycle();
+  engineTimer = setInterval(engineCycle, CONFIG.CICLO_MS);
+  log('INFO', `Motor iniciado — ${CONFIG.INST_ID} ${CONFIG.BAR} | modo ${MODO_REAL ? 'REAL (ordens na OKX)' : 'SIMULADO (papel)'}`);
+}
+
+// ═══════════ FIM DO BLOCO 1/4 ═══════════
+// → Cole o BLOCO 2/4 EXATAMENTE ABAIXO desta linha.
 // MoneyAI v11 - BLOCO 2/3 (OKX + historico p/ grafico)
 function fechar(u,us,p,preco,motivo){
  var i=(us.pos||[]).indexOf(p);
