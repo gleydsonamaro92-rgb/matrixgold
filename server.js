@@ -1,8 +1,5 @@
 // ═══════════════════════════════════════════════════════════
 //  MoneyAI — server.js : BLOCO 1/4 — MOTOR DE TRADING (OKX + RSI)
-// ...
-// ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 1/4 — MOTOR DE TRADING (OKX + RSI)
 //  v1.1 — msg de status atualiza a cada ciclo
 // ═══════════════════════════════════════════════════════════
 'use strict';
@@ -180,334 +177,421 @@ function startEngine() {
 
 // ═══════════ FIM DO BLOCO 1/4 ═══════════
 // → Cole o BLOCO 2/4 EXATAMENTE ABAIXO desta linha.
-// MoneyAI v11 - BLOCO 2/3 (OKX + historico p/ grafico)
-function fechar(u,us,p,preco,motivo){
- var i=(us.pos||[]).indexOf(p);
- if(i<0){return;}
- us.pos.splice(i,1);
- var pnl=p.entry?((preco-p.entry)/p.entry*100):0;
- us.bal=(us.bal||0)+p.qty*preco;
- us.trades=us.trades||[];
- us.trades.push({sym:p.sym,pnl:+pnl.toFixed(2),reason:motivo,ts:Date.now(),entry:p.entry,exit:+preco,entryTs:p.t||Date.now()});
- us.trades=us.trades.slice(-300);
- us.stats=us.stats||{w:0,l:0,usdt:0};
- us.stats.usdt=(us.stats.usdt||0)+p.qty*(preco-p.entry);
- if(pnl>=0){us.stats.w=(us.stats.w||0)+1;us.lossSeq=0;}
- else{
-  us.stats.l=(us.stats.l||0)+1;
-  us.lossSeq=(us.lossSeq||0)+1;
-  if(us.cfg&&us.lossSeq>=us.cfg.lossStreak){us.pause=Date.now()+us.cfg.coolDownMin*60000;us.lossSeq=0;log(us,'freio ativado');}
- }
- us.events=us.events||[];
- us.events.push({t:Date.now(),type:'stop',pnl:+pnl.toFixed(2),sym:p.sym,exit:+preco});
- us.events=us.events.slice(-400);
- log(us,p.sym+' '+motivo+' '+(pnl>=0?'+':'')+pnl.toFixed(2)+'%');
- save();
-}
-function closePos(u,sym){
- var us=DB.users[u];
- if(!us){return;}
- var arr=us.pos||[];
- for(var i=0;i<arr.length;i++){
-  if(arr[i]&&arr[i].sym===sym){
-   var pr=(MKT[sym]&&MKT[sym].price)||arr[i].entry||0;
-   fechar(u,us,arr[i],pr,'manual');
-   return;
-  }
- }
-}
-async function tick(){
- try{
-  var j=await jget('https://aws.okx.com/api/v5/market/tickers?instType=SPOT');
-  if(j&&j.data&&Array.isArray(j.data)){
-   var map={};
-   j.data.forEach(function(t){map[t.instId]=+t.last;});
-   SYMBOLS.forEach(function(s){if(map[s]!==undefined){MKT[s]={price:map[s],rsi:(MKT[s]&&MKT[s].rsi)||null};}});
-  }
-  var names=Object.keys(DB.users);
-  for(var ui=0;ui<names.length;ui++){
-   var us=DB.users[names[ui]];
-   if(!us||!us.run){continue;}
-   if(!us.cfg){us.cfg=defCfg();}
-   var cfg=us.cfg;
-   for(var si=0;si<SYMBOLS.length;si++){
-    var cd=await getCandles(SYMBOLS[si]);
-    if(cd.length>10){
-     var r=rsiCalc(cd.map(function(c){return c.close;}),cfg.rsiPeriod);
-     MKT[SYMBOLS[si]]={price:cd[cd.length-1].close,rsi:r[r.length-1]};
-    }
-   }
-   for(var pi=(us.pos||[]).length-1;pi>=0;pi--){
-    var p=us.pos[pi];
-    if(!p){continue;}
-    var m=MKT[p.sym];
-    if(!m){continue;}
-    p.now=m.price;
-    var rsi=m.rsi;
-    var pnl=p.entry?((m.price-p.entry)/p.entry*100):0;
-    if(!p.partial&&rsi!=null&&rsi>=cfg.rsiPartial){
-     p.partial=true;p.qty=p.qty/2;
-     us.bal=(us.bal||0)+p.qty*p.entry;
-     us.events=us.events||[];
-     us.events.push({t:Date.now(),type:'partial',pnl:+pnl.toFixed(2),sym:p.sym});
-    }
-    if(rsi!=null&&rsi>=cfg.rsiTarget){fechar(names[ui],us,p,m.price,'alvo RSI');continue;}
-    if(p.entry&&m.price<p.entry*(1-cfg.stopPct/100)){fechar(names[ui],us,p,m.price,'stop');continue;}
-    if(p.t&&Date.now()-p.t>=cfg.timeStopBars*60000){fechar(names[ui],us,p,m.price,'tempo');continue;}
-   }
-   var hora=new Date().getHours();
-   var janela=(cfg.hourStart<=cfg.hourEnd)?(hora>=cfg.hourStart&&hora<cfg.hourEnd):(hora>=cfg.hourStart||hora<cfg.hourEnd);
-   if(us.pause&&us.pause>Date.now()){janela=false;}
-   if(!janela||(us.pos||[]).length>=cfg.maxPos||tradesHoje(us)>=cfg.maxTradesDay){continue;}
-   for(var sj=0;sj<SYMBOLS.length;sj++){
-    var s2=SYMBOLS[sj];
-    var ocupado=false;
-    var pp=us.pos||[];
-    for(var k=0;k<pp.length;k++){if(pp[k]&&pp[k].sym===s2){ocupado=true;break;}}
-    if(ocupado){continue;}
-    var m2=MKT[s2];
-    if(!m2||m2.rsi==null){continue;}
-    if(m2.rsi<=cfg.rsiBuy){
-     var q=cfg.tradeValue/m2.price;
-     us.pos=(us.pos||[]).concat([{sym:s2,qty:+q.toFixed(6),entry:m2.price,now:m2.price,t:Date.now(),partial:false}]);
-     us.events=us.events||[];
-     us.events.push({t:Date.now(),type:'buy',sym:s2,price:m2.price});
-     log(us,'compra '+s2+' RSI '+Math.round(m2.rsi)+' @ '+m2.price);
-     break;
-    }
-   }
-  }
-  save();
- }catch(e){}
-}
-// === FIM BLOCO 2/3 ===
-// MoneyAI v10 - BLOCO 3/3
-const express=require('express');
-var app=express();
-app.use(express.json());
-app.use(express.static('public'));
-function tk(){return Date.now().toString(36)+Math.random().toString(36).slice(2,10);}
-var SESS={};
-function auth(req,res,next){
- var t=(req.headers['x-token']||(req.query&&req.query.tk))||'';
- var u=SESS[t];
- if(!u){return res.status(401).json({ok:false,err:'nao autenticado'});}
- req.user=u;
- next();
-}
-app.post('/api/register',function(req,res){
- try{
-  var u=String((req.body&&req.body.user)||'').trim().toLowerCase();
-  var p=String((req.body&&req.body.pass)||'');
-  if(u.length<3||p.length<3){return res.json({ok:false,err:'usuario e senha: minimo 3 caracteres'});}
-  if(u.length>30||p.length>60){return res.json({ok:false,err:'muito longo'});}
-  if(DB.users[u]){return res.json({ok:false,err:'usuario ja existe'});}
-  DB.users[u]={pass:p,bal:10000,pos:[],trades:[],logs:[],stats:{w:0,l:0,usdt:0},run:false,cfg:defCfg()};
-  var t=tk();DB.users[u].tk=t;SESS[t]=u;
-  save();
-  res.json({ok:true,token:t});
- }catch(e){res.json({ok:false,err:'erro interno'});}
-});
-app.post('/api/login',function(req,res){
- try{
-  var u=String((req.body&&req.body.user)||'').trim().toLowerCase();
-  var p=String((req.body&&req.body.pass)||'');
-  var us=DB.users[u];
-  if(!us||us.pass!==p){return res.json({ok:false,err:'usuario ou senha invalidos'});}
-  var t=tk();us.tk=t;SESS[t]=u;
-  save();
-  res.json({ok:true,token:t});
- }catch(e){res.json({ok:false,err:'erro interno'});}
-});
-app.get('/api/data',auth,function(req,res){
- var us=DB.users[req.user];
- res.json({ok:true,user:req.user,bal:us.bal||0,pos:us.pos||[],trades:(us.trades||[]).slice(-50).reverse(),logs:(us.logs||[]).slice(-30).reverse(),cfg:us.cfg||defCfg(),run:!!us.run,stats:us.stats||{w:0,l:0,usdt:0},mkt:MKT,pause:us.pause||0,now:Date.now()});
-});
-app.post('/api/action',auth,function(req,res){
- var us=DB.users[req.user];
- var a=req.body&&req.body.action;
- if(a==='start'){us.run=true;log(us,'robo iniciado');}
- else if(a==='stop'){us.run=false;log(us,'robo parado');}
- else if(a==='close'){closePos(req.user,String((req.body&&req.body.sym)||'').toUpperCase());}
- else if(a==='reset'){us.bal=10000;us.pos=[];us.trades=[];us.stats={w:0,l:0,usdt:0};us.pause=0;us.lossSeq=0;log(us,'conta resetada');}
- else{return res.json({ok:false,err:'acao invalida'});}
- save();
- res.json({ok:true});
-});
-app.post('/api/cfg',auth,function(req,res){
- var us=DB.users[req.user];
- var c=defCfg();
- var b=req.body||{};
- ['rsiPeriod','rsiBuy','rsiPartial','rsiTarget','maxPos','tradeValue','stopPct','maxTradesDay','hourStart','hourEnd','timeStopBars','lossStreak','coolDownMin'].forEach(function(k){
-  if(b[k]!==undefined&&b[k]!==null&&isFinite(+b[k])){c[k]=+b[k];}
- });
- c.rsiPeriod=Math.max(2,Math.min(30,c.rsiPeriod|0));
- c.rsiBuy=Math.max(5,Math.min(45,c.rsiBuy));
- c.rsiPartial=Math.max(10,Math.min(60,c.rsiPartial));
- c.rsiTarget=Math.max(30,Math.min(80,c.rsiTarget));
- c.maxPos=Math.max(1,Math.min(10,c.maxPos|0));
- c.tradeValue=Math.max(10,c.tradeValue);
- c.stopPct=Math.max(0.1,Math.min(10,c.stopPct));
- c.maxTradesDay=Math.max(1,Math.min(200,c.maxTradesDay|0));
- us.cfg=c;
- save();
- res.json({ok:true});
-});
-// MoneyAI v11.4 - diagnostico
-app.get('/ping',function(req,res){
- var p={};SYMBOLS.forEach(function(s){p[s]=(MKT[s]&&MKT[s].price)||null;});
- res.json({ok:true,uptime_min:+(process.uptime()/60).toFixed(1),prices:p});
-});
-app.get('/api/health',function(req,res){
- var out={uptime_min:+(process.uptime()/60).toFixed(1),prices:{},okx_http:null,okx_len:null,okx_err:null,candles_n:null};
- SYMBOLS.forEach(function(s){out.prices[s]=(MKT[s]&&MKT[s].price)||null;});
- fetch('https://www.okx.com/api/v5/market/tickers?instType=SPOT')
- .then(function(r){out.okx_http=r.status;return r.text();})
- .then(function(t){
-  out.okx_len=t.length;
-  return getCandles('BTC-USDT');
- })
- .then(function(cd){out.candles_n=(cd&&cd.length)||0;res.json(out);})
- .catch(function(e){out.okx_err=String((e&&e.message)||e);res.json(out);});
-});
-// MoneyAI v12 - AI Core
-function aiRsi(cl,per){
- if(cl.length<=per){return null;}
- var g=0,l=0,d,ag,al;
- for(var i=1;i<=per;i++){d=cl[i]-cl[i-1];if(d>0){g+=d;}else{l-=d;}}
- ag=g/per;al=l/per;
- for(i=per+1;i<cl.length;i++){d=cl[i]-cl[i-1];ag=(ag*(per-1)+(d>0?d:0))/per;al=(al*(per-1)+(d<0?-d:0))/per;}
- return 100-100/(1+ag/(al+1e-9));
-}
-var AICache={};
-function aiSym(sym){
- var now=Date.now();
- if(AICache[sym]&&now-AICache[sym].t<30000){return Promise.resolve(AICache[sym].cd);}
- return getCandles(sym).then(function(cd){AICache[sym]={t:now,cd:cd};return cd;});
-}
-function aiCalc(cd){
- if(!cd||cd.length<50){return null;}
- var n=cd.length,cl=[],i;
- for(i=0;i<n;i++){cl.push(cd[i].close);}
- var last=cl[n-1];
- var rsi=aiRsi(cl.slice(-80),7);
- var chg3=(last/cl[n-4]-1)*100;
- var chg10=(last/cl[n-11]-1)*100;
- var red=0;
- for(i=n-1;i>=(n-4);i--){if(cd[i].close<cd[i].open){red++;}}
- var bounce=(cd[n-1].close>cd[n-1].open)?1:0;
- var s=0;
- s+=35*Math.max(0,(60-Math.min(60,rsi))/40);
- s+=25*Math.max(0,-chg3/1.2);
- s+=20*Math.max(0,-chg10/3);
- s+=10*Math.min(3,red)/3;
- s+=10*bounce;
- return {score:Math.min(100,Math.round(s)),rsi:+(rsi==null?0:rsi).toFixed(1),chg3:+chg3.toFixed(2),chg10:+chg10.toFixed(2),red:red};
-}
-function aiAll(){
- var arr=[];
- return Promise.all(SYMBOLS.map(function(s){
-  return aiSym(s).then(function(cd){
-   var c=aiCalc(cd);
-   if(c){c.sym=s;arr.push(c);}
+    cursor:pointer; border-bottom:2px solid transparent; }
+  .aba.ativa{ color:var(--texto); border-bottom-color:var(--verde); }
+  #app-conteudos .conteudo{ display:none; }
+  #app-conteudos .conteudo.ativa{ display:block; }
+  .painel{ background:var(--card); border:1px solid var(--borda);
+    border-radius:12px; padding:16px; }
+  .grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; }
+  .stat{ background:var(--fundo); border:1px solid var(--borda);
+    border-radius:10px; padding:14px; }
+  .stat .rotulo{ font-size:11px; color:var(--cinza);
+    text-transform:uppercase; letter-spacing:.8px; }
+  .stat .valor{ font-size:22px; font-weight:700; margin-top:6px; }
+  .stat .nota{ font-size:11px; color:var(--cinza); margin-top:4px; }
+  .pos{ color:var(--verde); } .neg{ color:var(--vermelho); } .neutro{ color:var(--amarelo); }
+  table{ width:100%; border-collapse:collapse; font-size:13px; }
+  th{ text-align:left; color:var(--cinza); font-size:11px;
+    text-transform:uppercase; padding:8px 10px; }
+  td{ padding:9px 10px; border-top:1px solid var(--borda); }
+  canvas{ width:100%; height:240px; background:var(--fundo);
+    border:1px solid var(--borda); border-radius:10px; margin-top:10px; }
+  .linha-log{ padding:7px 4px; border-bottom:1px solid var(--borda);
+    font-size:12.5px; }
+  .hora{ color:var(--cinza); margin-right:8px; }
+  .l-INFO{ color:var(--cinza); } .l-TRADE{ color:var(--verde); }
+  .l-ERRO{ color:var(--vermelho); } .l-WARN{ color:var(--amarelo); }
+  .vazio{ color:var(--cinza); text-align:center; padding:26px; font-size:13px; }
+</style>
+</head>
+<body>
+
+  <!-- TELA DE LOGIN -->
+  <div class="tela" id="tela-login">
+    <div class="card-login">
+      <h1>MoneyAI</h1>
+      <div class="sub">painel de monitoramento do robô</div>
+      <label>Usuário<input id="inp-user" autocomplete="username"></label>
+      <label>Senha<input id="inp-pass" type="password" autocomplete="current-password"></label>
+      <button class="btn primario" id="btn-login">Entrar</button>
+      <div id="erro-login"></div>
+    </div>
+  </div>
+
+  <!-- APP -->
+  <div id="tela-app" style="display:none">
+    <header>
+      <div class="marca"><span class="logo">M</span>MoneyAI
+        <span class="chip" id="chip-modo">…</span></div>
+      <div class="header-dir">
+        <div class="status" id="status-bot"><span class="dot" id="dot"></span><span id="txt-status">…</span></div>
+        <button class="btn mini" id="btn-power">ON</button>
+        <button class="btn mini fantasma" id="btn-sair">Sair</button>
+      </div>
+    </header>
+
+    <div id="app-mensagem">inicializando…</div>
+
+    <div class="abas">
+      <button class="aba ativa" data-alvo="painel">Painel</button>
+      <button class="aba" data-alvo="graficos">Gráficos</button>
+      <button class="aba" data-alvo="historico">Histórico</button>
+      <button class="aba" data-alvo="logs">Logs</button>
+    </div>
+    <div id="app-conteudos">
+      <div class="conteudo ativa" id="c-painel">
+        <div class="painel"><div class="grid">
+          <div class="stat"><div class="rotulo">Preço (USDT)</div>
+            <div class="valor" id="v-preco">—</div><div class="nota" id="n-par">BTC-USDT</div></div>
+          <div class="stat"><div class="rotulo">RSI</div>
+            <div class="valor neutro" id="v-rsi">—</div><div class="nota" id="n-rsi">neutro</div></div>
+          <div class="stat"><div class="rotulo">Posição</div>
+            <div class="valor" id="v-pos">—</div><div class="nota">fora do mercado</div></div>
+          <div class="stat"><div class="rotulo">P&amp;L realizado</div>
+            <div class="valor" id="v-pnl">0,00</div><div class="nota">USDT acumulado</div></div>
+          <div class="stat"><div class="rotulo">Ciclos</div>
+            <div class="valor" id="v-ciclos">0</div><div class="nota">execuções do motor</div></div>
+        </div></div>
+      </div>
+      <div class="conteudo" id="c-graficos">
+        <div class="painel">
+          <div class="rotulo">PREÇO — últimas leituras</div>
+          <canvas id="g-preco" width="860" height="240"></canvas>
+          <div class="rotulo" style="margin-top:14px">RSI (14) com faixas 30 / 70</div>
+          <canvas id="g-rsi" width="860" height="240"></canvas>
+        </div>
+      </div>
+      <div class="conteudo" id="c-historico">
+        <div class="painel">
+          <table><thead><tr><th>Data</th><th>Tipo</th><th>Preço</th><th>Qtd</th><th>Motivo</th><th>P&amp;L</th></tr></thead>
+          <tbody id="corpo-hist"></tbody></table>
+          <div class="vazio" id="vazio-hist">Nenhum trade ainda — o robô está esperando o RSI触及sinais.</div>
+        </div>
+      </div>
+      <div class="conteudo" id="c-logs">
+        <div class="painel"><div id="lista-logs"></div></div>
+      </div>
+    </div>
+  </div>
+
+<!--SCRIPT-->
+</body>
+</html>`;
+// ═══════════════════════════════════════════════════════════
+//  MoneyAI — server.js : BLOCO 3/4 — SCRIPT DO PAINEL (Front)
+//  v1.1 — PARTE A
+// ═══════════════════════════════════════════════════════════
+const APP_JS = `
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+
+// ---------- utilidades ----------
+function fmtPreco(n){ return n == null ? '—' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
+function fmt2(n){ return (n >= 0 ? '+' : '') + Number(n).toFixed(2).replace('.', ','); }
+function hoje(t){ return new Date(t).toLocaleString('pt-BR'); }
+
+function postJSON(url, obj){
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify(obj),
+  }).then(function(r){
+    return r.json().catch(function(){ return { ok: false, msg: 'resposta inválida do servidor' }; });
   });
- })).then(function(){
-  arr.sort(function(a,b){return b.score-a.score;});
-  return arr;
- });
 }
-app.get('/api/ai/status',auth,function(req,res){
- aiAll().then(function(a){
-  res.json({ok:true,items:a});
- });
-});
-app.post('/api/ai/toggle',auth,function(req,res){
- var us=DB.users[req.user];
- if(!us){return res.json({ok:false});}
- us.ai=!(us&&us.ai);
- save();
- res.json({ok:true,on:!!us.ai});
-});
-var aiCooldown={};
-function aiManage(us,now){
- (us.pos||[]).forEach(function(p){
-  if(!p.ai){return;}
-  var pr=(MKT[p.sym]&&MKT[p.sym].price)||p.entry;
-  p.now=pr;
-  var chg=(pr/p.entry-1)*100;
-  var age=(now-p.t)/60000;
-  if(chg<=-0.5||chg>=0.7||age>=4){
-   var pnl=(pr-p.entry)*p.qty;
-   if(!us.trades){us.trades=[];}
-   us.trades.push({sym:p.sym,entry:p.entry,exit:pr,qty:p.qty,pnl:+pnl.toFixed(4),ts:Date.now(),entryTs:p.t,reason:chg>=0.7?'alvo IA':'stop IA'});
-   us.pos=(us.pos||[]).filter(function(x){return x!==p;});
-   aiCooldown[p.sym]=Date.now();
-   log(us,'IA fechou '+p.sym+' ('+(chg>=0.7?'WIN':'LOSS')+' '+chg.toFixed(2)+'%)');
-  }
- });
+
+function getJSON(url){
+  return fetch(url, { credentials: 'same-origin' })
+    .then(function(r){ return r.json().catch(function(){ return null; }); });
 }
-function aiOpen(us,scores){
- var userPos=us.pos||[];
- if(userPos.length>=4){return;}
- for(var i=0;i<userPos.length;i++){
-  for(var k=i+1;k<userPos.length;k++){
-   if(userPos[i].sym===userPos[k].sym){return;}
-  }
- }
- if(!us.bal||us.bal<60){return;}
- var now=Date.now();
- if(aiCooldown._lastTrade&&now-aiCooldown._lastTrade<30000){return;}
- var cand=null,j;
- for(j=0;j<scores.length;j++){
-  if(scores[j].score>=78&&scores[j].rsi<=58&&!(aiCooldown[scores[j].sym]&&now-aiCooldown[scores[j].sym]<60000)){
-   cand=scores[j];break;
-  }
- }
- if(!cand){return;}
- var pr=(MKT[cand.sym]&&MKT[cand.sym].price)||0;
- if(!pr){return;}
- var usdt=Math.min(50,us.bal*0.1);
- var q=usdt/pr;
- us.pos=userPos.concat([{sym:cand.sym,qty:+q.toFixed(6),entry:pr,now:pr,t:Date.now(),partial:false,ai:true}]);
- us.events=us.events||[];
- us.events.push({t:Date.now(),type:'buy',sym:cand.sym,price:pr});
- log(us,'IA comprou '+cand.sym+' @ '+pr+' (score '+cand.score+')');
- aiCooldown._lastTrade=now;
-}
-setInterval(function(){
- var now=Date.now();
- Object.keys(DB.users).forEach(function(u){
-  var us=DB.users[u];
-  if(!us||!(us.pos)&&!us.trades){return;}
-  if(us&&us.ai){
-   aiManage(us,now);
-   aiAll().then(function(s){
-    aiOpen(us,scores2arrFix(scores));
-    save();
-   });
-  }
- });
- if(Object.keys(DB.users).length){
-  save();
- }
- function scores2arrFix(s){return s;}
-},15000);
-app.get('/api/candles',auth,function(req,res){
- var sym=String((req.query&&req.query.sym)||'BTC-USDT').toUpperCase();
- if(SYMBOLS.indexOf(sym)<0){return res.json({ok:false,err:'par invalido'});}
- getCandles(sym).then(function(cd){
-  var us=DB.users[req.user];
-  var trs=[],evs=[];
-  if(us&&us.trades){trs=us.trades.filter(function(t){return t.sym===sym;}).slice(-40);}
-  if(us&&us.events){evs=us.events.filter(function(e){return e.sym===sym;}).slice(-60);}
-  res.json({ok:true,sym:sym,candles:cd.slice(-120),trades:trs,events:evs});
- });
+
+// ---------- abas ----------
+document.querySelectorAll('.aba').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    document.querySelectorAll('.aba').forEach(function(b){ b.classList.remove('ativa'); });
+    document.querySelectorAll('.conteudo').forEach(function(c){ c.classList.remove('ativa'); });
+    btn.classList.add('ativa');
+    $('c-' + btn.dataset.alvo).classList.add('ativa');
+  });
 });
-app.use(function(req,res){res.status(404).send('MoneyAI v10');});
-app.listen(PORT(),'0.0.0.0',function(){console.log('MoneyAI no ar - porta '+(process.env.PORT||3000));});
-function PORT(){return process.env.PORT||3000;}
-setInterval(function(){tick();},20000);
-tick();
-process.on('uncaughtException',function(e){console.log('nao crashei: '+e);});
-process.on('unhandledRejection',function(e){console.log('rejection: '+e);});
-// FIM MoneyAI v10
+
+// ---------- login ----------
+$('btn-login').addEventListener('click', function(){ fazerLogin(); });
+$('inp-pass').addEventListener('keydown', function(ev){ if (ev.key === 'Enter') fazerLogin(); });
+
+function erroLogin(msg){ $('erro-login').innerHTML = '<div class="erro">' + msg + '</div>'; }
+
+async function fazerLogin(){
+  const r = await postJSON('/api/login', { user: $('inp-user').value.trim(), pass: $('inp-pass').value });
+  if (r && r.ok === true){
+    $('tela-login').style.display = 'none';
+    $('tela-app').style.display = '';
+    $('erro-login').innerHTML = '';
+    carregar();
+  } else {
+    erroLogin(r && r.msg ? r.msg : 'Falha no login');
+  }
+}
+
+// ---------- botões do topo ----------
+$('btn-sair').addEventListener('click', async function(){
+  await postJSON('/api/logout', {});
+  location.reload();
+});
+
+var botLigadoLocal = true;
+$('btn-power').addEventListener('click', async function(){
+  botLigadoLocal = !botLigadoLocal;
+  const r = await postJSON('/api/power', { on: botLigadoLocal });
+  if (r && r.ok === true) { pintarStatus(); carregar(); }
+});
+// ═══════════════════════════════════════════════════════════
+//  MoneyAI — server.js : BLOCO 3/4 — PARTE B (fecha o APP_JS)
+// ═══════════════════════════════════════════════════════════
+
+var stateLocal = null;
+
+function pintarStatus(){
+  var dot = $('dot');
+  if (botLigadoLocal) {
+    dot.classList.remove('off');
+    $('txt-status').textContent = 'operando';
+    $('btn-power').textContent = 'ON';
+    $('btn-power').classList.remove('off');
+  } else {
+    dot.classList.add('off');
+    $('txt-status').textContent = 'pausado';
+    $('btn-power').textContent = 'OFF';
+    $('btn-power').classList.add('off');
+  }
+}
+
+async function carregar(){
+  var r = await getJSON('/api/estado');
+  if (!r || r.ok !== true) return;
+  var d = r.dados;
+  stateLocal = d;
+  $('chip-modo').textContent = d.modoReal ? 'MODO REAL' : 'MODO SIMULADO';
+  botLigadoLocal = d.botLigado;
+  pintarStatus();
+  $('app-mensagem').textContent = d.msg || '…';
+  $('v-preco').textContent = fmtPreco(d.preco);
+  $('n-par').textContent = d.par + ' · ' + d.bar;
+  $('v-rsi').textContent = d.rsi == null ? '—' : d.rsi.toFixed(1).replace('.', ',');
+  var classeRSI = (d.rsi != null && d.rsi <= 30) ? 'pos' : ((d.rsi != null && d.rsi >= 70) ? 'neg' : 'neutro');
+  $('v-rsi').className = 'valor ' + classeRSI;
+  $('n-rsi').textContent = d.rsi == null ? 'sem dados' : (d.rsi <= 30 ? 'sobrevendido' : (d.rsi >= 70 ? 'sobrecomprado' : 'neutro'));
+  if (d.pos) { $('v-pos').textContent = 'COMPRADO'; $('v-pos').className = 'valor pos'; }
+  else { $('v-pos').textContent = '—'; $('v-pos').className = 'valor'; }
+  $('v-pnl').textContent = fmt2(d.pnl);
+  $('v-pnl').className = 'valor ' + (d.pnl >= 0 ? 'pos' : 'neg');
+  $('v-ciclos').textContent = d.ciclos;
+  pintarHistorico(d.hist || []);
+  pintarLogs(d.logs || []);
+  desenharPreco(d.serie || []);
+  desenharRSI(d.serie || []);
+}
+
+function pintarHistorico(hist){
+  $('vazio-hist').style.display = hist.length ? 'none' : '';
+  $('corpo-hist').innerHTML = hist.map(function(t){
+    var tipo = t.tipo === 'BUY' ? 'COMPRA' : 'VENDA';
+    var pnlTxt = t.pnl == null ? '—' : fmt2(t.pnl);
+    var pnlCls = (t.pnl || 0) >= 0 ? 'pos' : 'neg';
+    return '<tr><td>' + hoje(t.t) + '</td><td>' + tipo + '</td><td>' + fmtPreco(t.preco) +
+      '</td><td>' + (t.qtd != null ? t.qtd.toFixed(8) : '—') + '</td><td>' + (t.motivo || '') +
+      '</td><td class="' + pnlCls + '">' + pnlTxt + '</td></tr>';
+  }).join('');
+}
+
+function pintarLogs(logs){
+  $('lista-logs').innerHTML = logs.length ? logs.map(function(l){
+    return '<div class="linha-log"><span class="l-' + l.nivel + '">' + l.nivel +
+      '</span> <span class="hora">' + hoje(l.t) + '</span>' + l.msg + '</div>';
+  }).join('') : '<div class="vazio">sem registros</div>';
+}
+
+function desenharPreco(serie){
+  var c = $('g-preco');
+  var ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (serie.length < 2) return;
+  var ps = serie.map(function(s){ return s.preco; });
+  var min = Math.min.apply(null, ps);
+  var max = Math.max.apply(null, ps);
+  if (max === min) max = min + 1;
+  ctx.strokeStyle = '#22c55e';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (var i = 0; i < ps.length; i++) {
+    var x = 10 + (i / (ps.length - 1)) * (c.width - 20);
+    var y = c.height - 14 - ((ps[i] - min) / (max - min)) * (c.height - 28);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
+function desenharRSI(serie){
+  var c = $('g-rsi');
+  var ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  var util = serie.filter(function(s){ return s.rsi != null; });
+  if (util.length < 2) return;
+  ctx.strokeStyle = '#39435c';
+  ctx.setLineDash([5, 5]);
+  [30, 70].forEach(function(nv){
+    var y = c.height - 14 - (nv / 100) * (c.height - 28);
+    ctx.beginPath(); ctx.moveTo(10, y); ctx.lineTo(c.width - 10, y); ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (var i = 0; i < util.length; i++) {
+    var x = 10 + (i / (util.length - 1)) * (c.width - 20);
+    var y = c.height - 14 - (util[i].rsi / 100) * (c.height - 28);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
+pintarStatus();
+setInterval(carregar, 15000);
+
+// fim do APP_JS
+`;
+// ═══════════════════════════════════════════════════════════
+//  MoneyAI — server.js : BLOCO 4/4 — SERVIDOR HTTP + API + LOGIN
+//  v1.1
+// ═══════════════════════════════════════════════════════════
+const http = require('http');
+
+const ADMIN_USER = process.env.ADMIN_USER || 'admin';
+const ADMIN_PASS = process.env.ADMIN_PASS || 'moneyai';
+
+const SESSOES = new Map();
+
+function parseCookies(header) {
+  const saida = {};
+  if (!header) return saida;
+  header.split(';').forEach(function(par){
+    const pedaco = par.trim().split('=');
+    if (pedaco[0]) saida[pedaco[0]] = pedaco.slice(1).join('=');
+  });
+  return saida;
+}
+
+function sessaoValida(req) {
+  const tok = parseCookies(req.headers.cookie)['moneyai_sess'];
+  if (!tok || !SESSOES.has(tok)) return null;
+  const s = SESSOES.get(tok);
+  if (Date.now() - s.t > 7 * 24 * 3600 * 1000) { SESSOES.delete(tok); return null; }
+  return tok;
+}
+
+async function lerBody(req) {
+  return new Promise(function(resolve){
+    let dados = '';
+    req.on('data', function(chunk){
+      dados += chunk;
+      if (dados.length > 10000) { dados = ''; req.destroy(); }  // limite anti-abuso
+    });
+    req.on('end', function(){ 
+      try { resolve(JSON.parse(dados || '{}')); } catch(e) { resolve({}); }
+    });
+    req.on('error', function(){ resolve({}); });
+  });
+}
+
+const server = http.createServer(async function(req, res) {
+  const rota = req.url.split('?')[0];
+
+  function mandarJSON(codigo, obj) {
+    res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(obj));
+  }
+
+  try {
+    // ---------- página principal ----------
+    if (rota === '/' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(PAINEL_HTML);
+      return;
+    }
+
+    // ---------- login ----------
+    if (rota === '/api/login' && req.method === 'POST') {
+      const body = await lerBody(req);
+      if (body.user === ADMIN_USER && body.pass === ADMIN_PASS) {
+        const token = crypto.randomBytes(24).toString('hex');
+        SESSOES.set(token, { t: Date.now(), user: ADMIN_USER });
+        res.setHeader('Set-Cookie', 'moneyai_sess=' + token + '; HttpOnly; Path=/; SameSite=Lax');
+        log('INFO', 'Login efetuado no painel');
+        mandarJSON(200, { ok: true });
+      } else {
+        await new Promise(function(r){ setTimeout(r, 400); });  // desacelera tentativas de força bruta
+        mandarJSON(401, { ok: false, msg: 'Usuário ou senha inválidos.' });
+      }
+      return;
+    }
+
+    // ---------- logout ----------
+    if (rota === '/api/logout' && req.method === 'POST') {
+      const tok = sessaoValida(req);
+      if (tok) SESSOES.delete(tok);
+      res.setHeader('Set-Cookie', 'moneyai_sess=; HttpOnly; Path=/; Max-Age=0');
+      mandarJSON(200, { ok: true });
+      return;
+    }
+
+    // ---------- daqui pra baixo: exige sessão ----------
+    if (!sessaoValida(req)) { mandarJSON(401, { ok: false, msg: 'não autorizado' }); return; }
+
+    if (rota === '/api/estado' && req.method === 'GET') {
+      mandarJSON(200, {
+        ok: true,
+        dados: {
+          modoReal: state.modoReal,
+          botLigado: state.botLigado,
+          msg: state.ultimaMsg,
+          preco: state.preco,
+          rsi: state.rsi,
+          par: CONFIG.INST_ID,
+          bar: CONFIG.BAR,
+          pnl: state.realizado,
+          ciclos: state.ciclos,
+          pos: state.posicao ? { entrada: state.posicao.entrada, qtd: state.posicao.qtd } : null,
+          hist: tradeHistory.slice(0, 50),
+          logs: botLogs.slice(0, 60),
+          serie: state.Serie.slice(-120),
+        },
+      });
+      return;
+    }
+
+    if (rota === '/api/power' && req.method === 'POST') {
+      const body = await lerBody(req);
+      state.botLigado = body.on !== false;
+      log('INFO', state.botLigado ? 'Bot LIGADO pelo painel' : 'Bot DESLIGADO pelo painel');
+      mandarJSON(200, { ok: true });
+      return;
+    }
+
+    mandarJSON(404, { ok: false, msg: 'rota não encontrada' });
+
+  } catch (e) {
+    log('ERRO', 'HTTP ' + (e && e.message));
+    mandarJSON(500, { ok: false, msg: 'erro interno' });
+  }
+});
+
+const PORTA = Number(process.env.PORT) || 3000;
+server.listen(PORTA, function() {
+  log('INFO', 'Servidor no ar na porta ' + PORTA);
+  startEngine();
+});
+
+// ═══════════ FIM DO BLOCO 4/4 — FIM DO ARQUIVO ═══════════
