@@ -177,7 +177,67 @@ function startEngine() {
 
 // ═══════════ FIM DO BLOCO 1/4 ═══════════
 // → Cole o BLOCO 2/4 EXATAMENTE ABAIXO desta linha.
-    cursor:pointer; border-bottom:2px solid transparent; }
+// ═══════════════════════════════════════════════════════════
+//  MoneyAI — server.js : BLOCO 2/4 — VISUAL — PARTE A
+// ═══════════════════════════════════════════════════════════
+const PAINEL_HTML = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoneyAI — Painel</title>
+<style>
+  :root{
+    --fundo:#0b0e14; --card:#12161f; --borda:#1f2633;
+    --texto:#e7ecf3; --cinza:#8b95a7; --verde:#22c55e; --vermelho:#ef4444;
+    --amarelo:#eab308;
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  body{ background:var(--fundo); color:var(--texto);
+    font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+    min-height:100vh; }
+  .tela{ display:flex; align-items:center; justify-content:center;
+    min-height:100vh; padding:20px; }
+  .card-login{ background:var(--card); border:1px solid var(--borda);
+    border-radius:14px; padding:34px; width:100%; max-width:340px; text-align:center; }
+  .card-login h1{ font-size:26px; letter-spacing:.5px; }
+  .card-login .sub{ color:var(--cinza); font-size:13px; margin:4px 0 22px; }
+  .card-login label{ display:block; text-align:left; font-size:12px;
+    color:var(--cinza); text-transform:uppercase; letter-spacing:.8px; margin-top:14px; }
+  .card-login input{ width:100%; margin-top:6px; padding:11px 12px; border-radius:8px;
+    border:1px solid var(--borda); background:var(--fundo); color:var(--texto);
+    font-size:15px; outline:none; }
+  .card-login input:focus{ border-color:var(--verde); }
+  .erro{ margin-top:14px; background:rgba(239,68,68,.12); color:#fda4af;
+    border:1px solid rgba(239,68,68,.4); padding:9px 12px; border-radius:8px;
+    font-size:13.5px; }
+  .btn{ cursor:pointer; border:none; border-radius:8px; font-size:14.5px;
+    font-weight:600; }
+  .btn.primario{ width:100%; margin-top:20px; padding:12px;
+    background:var(--verde); color:#04150a; }
+  .btn.primario:hover{ filter:brightness(1.1); }
+
+  /* ---------- APP ---------- */
+  #tela-app{ max-width:900px; margin:0 auto; padding:18px; }
+  header{ display:flex; align-items:center; justify-content:space-between;
+    flex-wrap:wrap; gap:10px; padding:14px 0; }
+  .marca{ display:flex; align-items:center; gap:10px; font-size:20px; font-weight:700; }
+  .logo{ display:inline-flex; align-items:center; justify-content:center;
+    width:34px; height:34px; background:linear-gradient(135deg,var(--verde),#15803d);
+    color:#04150a; border-radius:9px; font-size:18px; font-weight:800; }
+  .chip{ font-size:10px; color:var(--cinza); border:1px solid var(--borda);
+    padding:4px 8px; border-radius:99px; letter-spacing:1px; }
+  .header-dir{ display:flex; align-items:center; gap:10px; }
+  .status{ display:flex; align-items:center; gap:7px; color:var(--cinza); font-size:13px; }
+  .dot{ width:9px; height:9px; border-radius:99px; background:var(--verde);
+    box-shadow:0 0 8px var(--verde); }
+  .dot.off{ background:var(--vermelho); box-shadow:0 0 8px var(--vermelho); }
+  .btn.mini{ padding:8px 14px; background:var(--verde); color:#04150a; }
+  .btn.mini.off{ background:var(--vermelho); color:#fff; }
+  .btn.fantasma{ background:transparent; border:1px solid var(--borda); color:var(--cinza); }
+    .abas{ display:flex; gap:4px; border-bottom:1px solid var(--borda); margin:16px 0 18px; }
+  .aba{ background:none; border:none; color:var(--cinza); font-size:14px;
+    padding:10px 14px; cursor:pointer; border-bottom:2px solid transparent; }
   .aba.ativa{ color:var(--texto); border-bottom-color:var(--verde); }
   #app-conteudos .conteudo{ display:none; }
   #app-conteudos .conteudo.ativa{ display:block; }
@@ -186,19 +246,13 @@ function startEngine() {
   .grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; }
   .stat{ background:var(--fundo); border:1px solid var(--borda);
     border-radius:10px; padding:14px; }
-  .stat .rotulo{ font-size:11px; color:var(--cinza);
-    text-transform:uppercase; letter-spacing:.8px; }
-  .stat .valor{ font-size:22px; font-weight:700; margin-top:6px; }
-  .stat .nota{ font-size:11px; color:var(--cinza); margin-top:4px; }
   .pos{ color:var(--verde); } .neg{ color:var(--vermelho); } .neutro{ color:var(--amarelo); }
   table{ width:100%; border-collapse:collapse; font-size:13px; }
-  th{ text-align:left; color:var(--cinza); font-size:11px;
-    text-transform:uppercase; padding:8px 10px; }
+  th{ text-align:left; color:var(--cinza); font-size:11px; padding:8px 10px; }
   td{ padding:9px 10px; border-top:1px solid var(--borda); }
   canvas{ width:100%; height:240px; background:var(--fundo);
     border:1px solid var(--borda); border-radius:10px; margin-top:10px; }
-  .linha-log{ padding:7px 4px; border-bottom:1px solid var(--borda);
-    font-size:12.5px; }
+  .linha-log{ padding:7px 4px; border-bottom:1px solid var(--borda); font-size:12.5px; }
   .hora{ color:var(--cinza); margin-right:8px; }
   .l-INFO{ color:var(--cinza); } .l-TRADE{ color:var(--verde); }
   .l-ERRO{ color:var(--vermelho); } .l-WARN{ color:var(--amarelo); }
@@ -225,7 +279,7 @@ function startEngine() {
       <div class="marca"><span class="logo">M</span>MoneyAI
         <span class="chip" id="chip-modo">…</span></div>
       <div class="header-dir">
-        <div class="status" id="status-bot"><span class="dot" id="dot"></span><span id="txt-status">…</span></div>
+        <div class="status"><span class="dot" id="dot"></span><span id="txt-status">…</span></div>
         <button class="btn mini" id="btn-power">ON</button>
         <button class="btn mini fantasma" id="btn-sair">Sair</button>
       </div>
@@ -247,7 +301,7 @@ function startEngine() {
           <div class="stat"><div class="rotulo">RSI</div>
             <div class="valor neutro" id="v-rsi">—</div><div class="nota" id="n-rsi">neutro</div></div>
           <div class="stat"><div class="rotulo">Posição</div>
-            <div class="valor" id="v-pos">—</div><div class="nota">fora do mercado</div></div>
+            <div class="valor" id="v-pos">—</div><div class="nota">estado do robô</div></div>
           <div class="stat"><div class="rotulo">P&amp;L realizado</div>
             <div class="valor" id="v-pnl">0,00</div><div class="nota">USDT acumulado</div></div>
           <div class="stat"><div class="rotulo">Ciclos</div>
@@ -258,7 +312,7 @@ function startEngine() {
         <div class="painel">
           <div class="rotulo">PREÇO — últimas leituras</div>
           <canvas id="g-preco" width="860" height="240"></canvas>
-          <div class="rotulo" style="margin-top:14px">RSI (14) com faixas 30 / 70</div>
+          <div class="rotulo" style="margin-top:14px">RSI (14) — faixas 30 / 70</div>
           <canvas id="g-rsi" width="860" height="240"></canvas>
         </div>
       </div>
@@ -266,29 +320,30 @@ function startEngine() {
         <div class="painel">
           <table><thead><tr><th>Data</th><th>Tipo</th><th>Preço</th><th>Qtd</th><th>Motivo</th><th>P&amp;L</th></tr></thead>
           <tbody id="corpo-hist"></tbody></table>
-          <div class="vazio" id="vazio-hist">Nenhum trade ainda — o robô está esperando o RSI触及sinais.</div>
+          <div class="vazio" id="vazio-hist">Nenhum trade ainda — o robô está esperando o RSI sair da zona neutra.</div>
         </div>
       </div>
       <div class="conteudo" id="c-logs">
-        <div class="painel"><div id="lista-logs"></div></div>
+        <div class="painel"><div id="lista-logs" class="vazio">sem registros</div></div>
       </div>
     </div>
   </div>
 
-<!--SCRIPT-->
+  <script src="/app.js"></script>
 </body>
 </html>`;
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 3/4 — SCRIPT DO PAINEL (Front)
-//  v1.1 — PARTE A
+//  MoneyAI — server.js : BLOCO 3/4 — SCRIPT DO PAINEL — PARTE A
 // ═══════════════════════════════════════════════════════════
 const APP_JS = `
 'use strict';
 
-const $ = (id) => document.getElementById(id);
+var $ = function(id){ return document.getElementById(id); };
 
 // ---------- utilidades ----------
-function fmtPreco(n){ return n == null ? '—' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
+function fmtPreco(n){
+  return n == null ? '—' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+}
 function fmt2(n){ return (n >= 0 ? '+' : '') + Number(n).toFixed(2).replace('.', ','); }
 function hoje(t){ return new Date(t).toLocaleString('pt-BR'); }
 
@@ -325,7 +380,7 @@ $('inp-pass').addEventListener('keydown', function(ev){ if (ev.key === 'Enter') 
 function erroLogin(msg){ $('erro-login').innerHTML = '<div class="erro">' + msg + '</div>'; }
 
 async function fazerLogin(){
-  const r = await postJSON('/api/login', { user: $('inp-user').value.trim(), pass: $('inp-pass').value });
+  var r = await postJSON('/api/login', { user: $('inp-user').value.trim(), pass: $('inp-pass').value });
   if (r && r.ok === true){
     $('tela-login').style.display = 'none';
     $('tela-app').style.display = '';
@@ -345,14 +400,12 @@ $('btn-sair').addEventListener('click', async function(){
 var botLigadoLocal = true;
 $('btn-power').addEventListener('click', async function(){
   botLigadoLocal = !botLigadoLocal;
-  const r = await postJSON('/api/power', { on: botLigadoLocal });
-  if (r && r.ok === true) { pintarStatus(); carregar(); }
+  var r = await postJSON('/api/power', { on: botLigadoLocal });
+  if (r && r.ok === true){ pintarStatus(); carregar(); }
 });
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 3/4 — PARTE B (fecha o APP_JS)
+//  MoneyAI — server.js : BLOCO 3/4 — SCRIPT DO PAINEL — PARTE B
 // ═══════════════════════════════════════════════════════════
-
-var stateLocal = null;
 
 function pintarStatus(){
   var dot = $('dot');
@@ -373,7 +426,6 @@ async function carregar(){
   var r = await getJSON('/api/estado');
   if (!r || r.ok !== true) return;
   var d = r.dados;
-  stateLocal = d;
   $('chip-modo').textContent = d.modoReal ? 'MODO REAL' : 'MODO SIMULADO';
   botLigadoLocal = d.botLigado;
   pintarStatus();
@@ -383,7 +435,8 @@ async function carregar(){
   $('v-rsi').textContent = d.rsi == null ? '—' : d.rsi.toFixed(1).replace('.', ',');
   var classeRSI = (d.rsi != null && d.rsi <= 30) ? 'pos' : ((d.rsi != null && d.rsi >= 70) ? 'neg' : 'neutro');
   $('v-rsi').className = 'valor ' + classeRSI;
-  $('n-rsi').textContent = d.rsi == null ? 'sem dados' : (d.rsi <= 30 ? 'sobrevendido' : (d.rsi >= 70 ? 'sobrecomprado' : 'neutro'));
+  $('n-rsi').textContent = d.rsi == null ? 'sem dados' :
+    (d.rsi <= 30 ? 'sobrevendido' : (d.rsi >= 70 ? 'sobrecomprado' : 'neutro'));
   if (d.pos) { $('v-pos').textContent = 'COMPRADO'; $('v-pos').className = 'valor pos'; }
   else { $('v-pos').textContent = '—'; $('v-pos').className = 'valor'; }
   $('v-pnl').textContent = fmt2(d.pnl);
@@ -410,7 +463,7 @@ function pintarHistorico(hist){
 function pintarLogs(logs){
   $('lista-logs').innerHTML = logs.length ? logs.map(function(l){
     return '<div class="linha-log"><span class="l-' + l.nivel + '">' + l.nivel +
-      '</span> <span class="hora">' + hoje(l.t) + '</span>' + l.msg + '</div>';
+      '</span> <span class="hora">' + hoje(l.t) + '</span> ' + l.msg + '</div>';
   }).join('') : '<div class="vazio">sem registros</div>';
 }
 
@@ -464,7 +517,7 @@ setInterval(carregar, 15000);
 // fim do APP_JS
 `;
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 4/4 — SERVIDOR HTTP + API + LOGIN
+//  MoneyAI — server.js : BLOCO 4/4 — SERVIDOR + LOGIN (FINAL)
 //  v1.1
 // ═══════════════════════════════════════════════════════════
 const http = require('http');
@@ -478,8 +531,8 @@ function parseCookies(header) {
   const saida = {};
   if (!header) return saida;
   header.split(';').forEach(function(par){
-    const pedaco = par.trim().split('=');
-    if (pedaco[0]) saida[pedaco[0]] = pedaco.slice(1).join('=');
+    const p = par.trim().split('=');
+    if (p[0]) saida[p[0]] = p.slice(1).join('=');
   });
   return saida;
 }
@@ -492,15 +545,15 @@ function sessaoValida(req) {
   return tok;
 }
 
-async function lerBody(req) {
+function lerBody(req) {
   return new Promise(function(resolve){
     let dados = '';
     req.on('data', function(chunk){
       dados += chunk;
-      if (dados.length > 10000) { dados = ''; req.destroy(); }  // limite anti-abuso
+      if (dados.length > 10000) { dados = ''; req.destroy(); }
     });
-    req.on('end', function(){ 
-      try { resolve(JSON.parse(dados || '{}')); } catch(e) { resolve({}); }
+    req.on('end', function(){
+      try { resolve(JSON.parse(dados || '{}')); } catch (e) { resolve({}); }
     });
     req.on('error', function(){ resolve({}); });
   });
@@ -515,10 +568,17 @@ const server = http.createServer(async function(req, res) {
   }
 
   try {
-    // ---------- página principal ----------
+    // ---------- página principal (HTML do Bloco 2) ----------
     if (rota === '/' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(PAINEL_HTML);
+      return;
+    }
+
+    // ---------- cérebro do painel (APP_JS do Bloco 3) ----------
+    if (rota === '/app.js' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      res.end(APP_JS);
       return;
     }
 
@@ -532,7 +592,7 @@ const server = http.createServer(async function(req, res) {
         log('INFO', 'Login efetuado no painel');
         mandarJSON(200, { ok: true });
       } else {
-        await new Promise(function(r){ setTimeout(r, 400); });  // desacelera tentativas de força bruta
+        await new Promise(function(r){ setTimeout(r, 400); });
         mandarJSON(401, { ok: false, msg: 'Usuário ou senha inválidos.' });
       }
       return;
@@ -563,7 +623,7 @@ const server = http.createServer(async function(req, res) {
           bar: CONFIG.BAR,
           pnl: state.realizado,
           ciclos: state.ciclos,
-          pos: state.posicao ? { entrada: state.posicao.entrada, qtd: state.posicao.qtd } : null,
+          pos: state.posicao ? { entrada: state.posicao.entrada } : null,
           hist: tradeHistory.slice(0, 50),
           logs: botLogs.slice(0, 60),
           serie: state.Serie.slice(-120),
@@ -594,4 +654,4 @@ server.listen(PORTA, function() {
   startEngine();
 });
 
-// ═══════════ FIM DO BLOCO 4/4 — FIM DO ARQUIVO ═══════════
+// ═══════════ FIM DO ARQUIVO — MoneyAI v1.1 ═══════════
