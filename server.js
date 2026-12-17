@@ -1,19 +1,22 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 1/4 — MOTOR DE TRADING (OKX + RSI)
-//  v1.1 — msg de status atualiza a cada ciclo
+//  MoneyAI — server.js : BLOCO 1/4 — MOTOR + RADAR v2.0
+//  v2.0 — cérebro próprio (SCORE 0-100) · entrada e saída
+//         automáticas com alvo e corte de perda
 // ═══════════════════════════════════════════════════════════
 'use strict';
 const crypto = require('crypto');
 
-// ---------- CONFIG (variáveis de ambiente do Render) ----------
+// ---------- CONFIG (v2 — tudo ajustável pelo Environment) ----------
 const CONFIG = {
-  INST_ID:    process.env.OKX_INST || 'BTC-USDT',
-  BAR:        process.env.OKX_BAR  || '15m',
-  RSI_PERIOD: 14,
-  RSI_VENDA:  70,   // RSI acima disso → fecha a posição
-  RSI_COMPRA: 30,   // RSI abaixo disso → abre posição
-  TRADE_USDT: Number(process.env.TRADE_USDT || 100),
-  CICLO_MS:   Number(process.env.CICLO_MS  || 60000),
+  RADAR_PARES:  Number(process.env.RADAR_PARES  || 40),
+  RSI_PERIOD:   14,
+  TRADE_USDT:   Number(process.env.TRADE_USDT   || 1),   // entrada de 1 USDT
+  CICLO_MS:     Number(process.env.CICLO_MS     || 300000), // varre a cada 5 min
+  LOSS_MAX:     Number(process.env.LOSS_MAX      || 2),   // 2 losses seguidos = pausa
+  SCORE_COMPRA: Number(process.env.SCORE_COMPRA  || 65),  // nota p/ entrar
+  SCORE_VENDA:  Number(process.env.SCORE_VENDA   || 45),  // nota mínima p/ continuar
+  TAKE_PROFIT:  Number(process.env.TAKE_PROFIT   || 2),   // % de lucro → vende
+  STOP_LOSS:    Number(process.env.STOP_LOSS     || 3),   // % de perda → corta
 };
 
 const OKX = {
@@ -25,22 +28,27 @@ const OKX = {
 
 const MODO_REAL = Boolean(OKX.KEY && OKX.SECRET && OKX.PASS);
 
-// ---------- ESTADO GLOBAL (compartilhado com Bloco 4) ----------
+// ---------- ESTADO GLOBAL v2 ----------
 const state = {
   botLigado: true,
+  pausado:   false,     // true = se pausou sozinho (2 losses seguidos)
   modoReal:  MODO_REAL,
   preco:     null,
   rsi:       null,
-  posicao:   null,      // { entrada, qtd, abertura }
+  melhor:    null,      // { par, preco, rsi, score }
+  posicao:   null,      // { par, entrada, qtd, abertura }
   realizado: 0,
+  wins:      0,
+  losses:    0,
+  lossesSeguidos: 0,
   ciclos:    0,
-  abertoEm:  Date.now(),
   ultimaMsg: 'inicializando…',
   Serie:     [],
+  radar:     [],        // [{ par, preco, rsi, score }] — melhor nota primeiro
 };
 
-const tradeHistory = [];  // { t, tipo:'BUY'|'SELL', preco, qtd, motivo, pnl }
-const botLogs = [];       // { t, nivel, msg }
+const tradeHistory = [];
+const botLogs = [];
 
 function log(nivel, msg) {
   botLogs.unshift({ t: Date.now(), nivel, msg });
@@ -48,8 +56,9 @@ function log(nivel, msg) {
   console.log(`[${nivel}] ${msg}`);
 }
 
-// ---------- INDICADOR: RSI (suavização de Wilder) ----------
-function calculateRSI(closes, period = CONFIG.RSI_PERIOD) {
+// ---------- INDICADORES ----------
+// RSI (clássico, suavização de Wilder) — vira SÓ uma das peças do score
+function calcularRSI(closes, period = CONFIG.RSI_PERIOD) {
   if (!Array.isArray(closes) || closes.length < period + 1) return null;
   let g = 0, l = 0;
   for (let i = 1; i <= period; i++) {
@@ -66,24 +75,79 @@ function calculateRSI(closes, period = CONFIG.RSI_PERIOD) {
   return 100 - 100 / (1 + medG / medL);
 }
 
+// EMA — média móvel exponencial
+function calcularEMA(vals, periodo) {
+  if (!Array.isArray(vals) || vals.length < periodo) return null;
+  const k = 2 / (periodo + 1);
+  let ema = vals.slice(0, periodo).reduce((a, b) => a + b, 0) / periodo;
+  for (let i = periodo; i < vals.length; i++) ema = vals[i] * k + ema * (1 - k);
+  return ema;
+}
+
+// ---------- ⭐ O CÉREBRO v2.0 — SCORE de 0 a 100 ----------
+function calcularScore(closes) {
+  if (!Array.isArray(closes) || closes.length < 55) return 0;
+  const n = closes.length;
+  const preco = closes[n - 1];
+  const ema20 = calcularEMA(closes.slice(-40), 20);
+  const ema50 = calcularEMA(closes.slice(-60), 50);
+  if (!ema20 || !ema50) return 0;
+
+  let pts = 0;
+
+  // 1) TENDÊNCIA (até 40): média rápida acima da lenta = alta
+  const tendenciaPct = ((ema20 - ema50) / ema50) * 100;
+  if (tendenciaPct > 0) pts += Math.min(40, tendenciaPct * 4);
+
+  // 2) DESCONTO (até 30): caiu um pouco abaixo da média rápida
+  //    em alta = pullback (trambolim de desconto pra comprar mais barato)
+  const descontoPct = ((ema20 - preco) / ema20) * 100;
+  if (descontoPct >= 0) pts += Math.min(30, descontoPct * 15);
+  else pts += 10; // tocando acima da média: forte, sem desconto
+
+  // 3) MOMENTO (até 30): RSI saudável de compra (barato mas vivo)
+  const rsi = calcularRSI(closes);
+  if (rsi != null) {
+    if (rsi < 30)      pts += 30; // baratinho
+    else if (rsi < 45) pts += 20; // zona boa
+    else if (rsi < 55) pts += 10; // neutro-forte
+    // acima de 55: já subiu demais, sem pontos
+  }
+
+  return Math.round(Math.min(100, pts));
+}
+
+// 🏁 FIM BLOCO 1 PARTE A → cole a PARTE B EMBAIXO DESTA LINHA
+// ═══════════════════════════════════════════════════════════
+//  MoneyAI — server.js : BLOCO 1/4 — PARTE B (radar + decisões)
+// ═══════════════════════════════════════════════════════════
+
+// ---------- filtro de moedas (só spot em USDT, sem stable nem tokens alavancados) ----------
+function parValido(par) {
+  if (!par.endsWith('-USDT')) return false;
+  const base = par.slice(0, -5);
+  const estaveis = ['USDC','TUSD','DAI','FDUSD','USD1','USDE','USDD','PYUSD','EURT','AEUR','BFUSD'];
+  if (estaveis.includes(base)) return false;
+  if (/(3L|3S)$/.test(base)) return false;   // BTC3L, ETH3S...
+  return true;
+}
+
 // ---------- OKX: candles (API pública, sem chave) ----------
-async function fetchCandles(limit = 100) {
-  const path = `/api/v5/market/candles?instId=${CONFIG.INST_ID}&bar=${CONFIG.BAR}&limit=${limit}`;
+async function fetchCloses(par, bar = '15m', limit = 100) {
+  const path = `/api/v5/market/candles?instId=${par}&bar=${bar}&limit=${limit}`;
   const res = await fetch(OKX.BASE + path);
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const json = await res.json();
-  if (json.code !== '0' || !Array.isArray(json.data)) {
-    throw new Error('OKX ' + json.code + ': ' + (json.msg || 'erro desconhecido'));
+  if (json.code !== '0' || !Array.isArray(json.data) || json.data.length < 50) {
+    throw new Error('OKX ' + (json.msg || json.code || 'sem dados'));
   }
-  // OKX retorna do mais novo → mais antigo; invertemos
-  return { closes: json.data.map(c => Number(c[4])).reverse() };
+  return json.data.map(c => Number(c[4])).reverse();
 }
 
-// ---------- OKX: requisição assinada (ordens reais) ----------
+// ---------- OKX: ordem assinada (só usado em modo REAL) ----------
 async function okxRequest(method, path, body = '') {
   const ts = new Date().toISOString();
-  const pre = ts + method + path + body;
-  const sign = crypto.createHmac('sha256', OKX.SECRET).update(pre).digest('base64');
+  const sign = crypto.createHmac('sha256', OKX.SECRET).update(ts + method + path + body).digest('base64');
   const res = await fetch(OKX.BASE + path, {
     method,
     headers: {
@@ -100,68 +164,145 @@ async function okxRequest(method, path, body = '') {
   return json;
 }
 
-async function enviarOrdemOKX(side, qtd) {
+async function enviarOrdemOKX(par, side, qtd) {
   return okxRequest('POST', '/api/v5/trade/order', JSON.stringify({
-    instId: CONFIG.INST_ID,
-    tdMode: 'cash',
-    side,            // 'buy' | 'sell'
-    ordType: 'market',
-    sz: String(qtd),
+    instId: par, tdMode: 'cash', side, ordType: 'market', sz: String(qtd),
   }));
 }
 
+// ---------- RADAR: varre as N mais negociadas e dá nota a cada uma ----------
+async function varrerRadar() {
+  const res = await fetch(OKX.BASE + '/api/v5/market/tickers?instType=SPOT');
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const json = await res.json();
+  if (json.code !== '0' || !Array.isArray(json.data)) throw new Error('OKX ' + json.code);
+
+  const pares = json.data
+    .filter(t => parValido(t.instId))
+    .sort((a, b) => Number(b.volCcy24h) - Number(a.volCcy24h))
+    .slice(0, CONFIG.RADAR_PARES);
+
+  const achados = [];
+  for (const t of pares) {
+    try {
+      const closes = await fetchCloses(t.instId);
+      achados.push({
+        par:   t.instId,
+        preco: closes[closes.length - 1],
+        rsi:   calcularRSI(closes),
+        score: calcularScore(closes),
+      });
+      await new Promise(r => setTimeout(r, 120));  // respeita a API
+    } catch (e) { /* moeda sem dados: pula */ }
+  }
+  achados.sort((a, b) => b.score - a.score);
+  return achados;
+}
+
 // ---------- REGISTRO DE TRADES ----------
-function registrarTrade(tipo, preco, qtd, motivo, pnl) {
-  tradeHistory.unshift({ t: Date.now(), tipo, preco, qtd, motivo, pnl: pnl === undefined ? null : pnl });
+function registrarTrade(tipo, par, preco, qtd, motivo, pnl) {
+  tradeHistory.unshift({ t: Date.now(), tipo, par, preco, qtd, motivo,
+    pnl: pnl === undefined ? null : pnl });
   if (tradeHistory.length > 200) tradeHistory.length = 200;
 }
 
-// ---------- ABRIR / FECHAR POSIÇÃO ----------
-async function abrirPosicao(preco) {
-  const qtd = CONFIG.TRADE_USDT / preco;
-  if (MODO_REAL) await enviarOrdemOKX('buy', qtd);
-  state.posicao = { entrada: preco, qtd, abertura: Date.now() };
-  registrarTrade('BUY', preco, qtd, `RSI ${state.rsi} ≤ ${CONFIG.RSI_COMPRA}`);
-  state.ultimaMsg = `Compra de ${CONFIG.TRADE_USDT} USDT executada @ ${preco}`;
-  log('TRADE', `COMPRA ${qtd.toFixed(8)} ${CONFIG.INST_ID} @ ${preco} (RSI ${state.rsi.toFixed(1)})`);
+// ---------- ABRIR POSIÇÃO (entrada automática) ----------
+async function abrirPosicao(alvo) {
+  const qtd = CONFIG.TRADE_USDT / alvo.preco;
+  if (MODO_REAL) await enviarOrdemOKX(alvo.par, 'buy', qtd);
+  state.posicao = { par: alvo.par, entrada: alvo.preco, qtd,
+    abertura: Date.now(), scoreEntrada: alvo.score };
+  registrarTrade('BUY', alvo.par, alvo.preco, qtd, 'nota ' + alvo.score + '/100');
+  state.ultimaMsg = 'COMPRA automática: ' + alvo.par + ' @ ' + alvo.preco + ' (nota ' + alvo.score + ')';
+  log('TRADE', 'COMPRA ' + alvo.par + ' @ ' + alvo.preco + ' — nota ' + alvo.score + '/100');
 }
 
-async function fecharPosicao(preco, motivo) {
+// ---------- FECHAR POSIÇÃO (conta win/loss + pausa nos 2 losses) ----------
+async function fecharPosicao(preco, razao) {
   const p = state.posicao;
   const pnl = (preco - p.entrada) * p.qtd;
-  if (MODO_REAL) await enviarOrdemOKX('sell', p.qtd);
+  if (MODO_REAL) await enviarOrdemOKX(p.par, 'sell', p.qtd);
   state.posicao = null;
   state.realizado += pnl;
-  registrarTrade('SELL', preco, p.qtd, motivo, pnl);
-  state.ultimaMsg = `Venda executada: ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USDT (${motivo})`;
-  log('TRADE', `VENDA @ ${preco} — resultado ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USDT (${motivo})`);
+  registrarTrade('SELL', p.par, preco, p.qtd, razao, pnl);
+
+  if (pnl >= 0) {
+    state.wins++;
+    state.lossesSeguidos = 0;
+    state.ultimaMsg = 'Venda com lucro +' + pnl.toFixed(2) + ' USDT (' + razao + ')';
+  } else {
+    state.losses++;
+    state.lossesSeguidos++;
+    state.ultimaMsg = 'Venda com perda ' + pnl.toFixed(2) + ' USDT (' + razao + ')';
+    if (state.lossesSeguidos >= CONFIG.LOSS_MAX) {
+      state.pausado = true;
+      log('WARN', state.lossesSeguidos + ' losses SEGUIDOS — entradas PAUSADAS (radar continua vigiando)');
+    }
+  }
+  log('TRADE', 'VENDA ' + p.par + ' @ ' + preco + ' — ' +
+    (pnl >= 0 ? '+' : '') + pnl.toFixed(2) + ' USDT (' + razao + ')');
 }
 
-// ---------- MOTOR PRINCIPAL (ciclo de decisão) ----------
+// ---------- preço da moeda que estou comprado (dentro ou fora do radar) ----------
+async function precoDaPosicao(radar) {
+  const meu = radar.find(r => r.par === state.posicao.par);
+  if (meu) return meu;
+  const closes = await fetchCloses(state.posicao.par);
+  return { par: state.posicao.par, preco: closes[closes.length - 1],
+    rsi: calcularRSI(closes), score: calcularScore(closes) };
+}
+
+// ---------- MOTOR v2 — o ciclo que pensa sozinho ----------
 let engineTimer = null;
 
 async function engineCycle() {
   if (!state.botLigado) return;
   try {
-    const { closes } = await fetchCandles();
-    const preco = closes[closes.length - 1];
-    const rsi = calculateRSI(closes);
-    state.preco = preco;
-    state.rsi = rsi;
+    const radar = await varrerRadar();
     state.ciclos++;
-    state.Serie.push({ t: Date.now(), preco, rsi });
+    if (!radar.length) {
+      state.ultimaMsg = 'radar sem dados — tenta de novo no próximo ciclo';
+      return;
+    }
+    state.radar = radar;
+    const top = radar[0];
+    state.melhor = top;
+    state.preco = top.preco;
+    state.rsi = top.rsi;
+    state.Serie.push({ t: Date.now(), par: top.par, preco: top.preco,
+      rsi: top.rsi, score: top.score });
     if (state.Serie.length > 240) state.Serie.shift();
-    if (rsi === null) { log('WARN', 'Candles insuficientes para RSI'); return; }
 
-    // ⭐ v1.1 — mensagem viva de status (a cada ciclo)
-    state.ultimaMsg = state.posicao
-      ? `Em posição @ ${state.posicao.entrada} — vende com RSI ≥ ${CONFIG.RSI_VENDA}`
-      : `Vigilando: compra quando RSI ≤ ${CONFIG.RSI_COMPRA} · RSI atual ${rsi.toFixed(1)}`;
+    // 1) pausado (2 losses): só vigia, não opera
+    if (state.pausado) {
+      state.ultimaMsg = 'PAUSADO por ' + CONFIG.LOSS_MAX + ' losses seguidos · radar vigiando ' +
+        radar.length + ' moedas · melhor agora: ' + top.par + ' nota ' + top.score;
+      return;
+    }
 
+    // 2) comprado: vigia as SAÍDAS automáticas
     if (state.posicao) {
-      if (rsi >= CONFIG.RSI_VENDA) await fecharPosicao(preco, `RSI ${rsi.toFixed(1)} ≥ ${CONFIG.RSI_VENDA}`);
-    } else if (rsi <= CONFIG.RSI_COMPRA) {
-      await abrirPosicao(preco);
+      const meu = await precoDaPosicao(radar);
+      const pct = ((meu.preco - state.posicao.entrada) / state.posicao.entrada) * 100;
+      if (pct >= CONFIG.TAKE_PROFIT) {
+        await fecharPosicao(meu.preco, 'alvo +' + pct.toFixed(1) + '%');
+      } else if (pct <= -CONFIG.STOP_LOSS) {
+        await fecharPosicao(meu.preco, 'corte de perda ' + pct.toFixed(1) + '%');
+      } else if (meu.score != null && meu.score < CONFIG.SCORE_VENDA) {
+        await fecharPosicao(meu.preco, 'nota caiu pra ' + meu.score);
+      } else {
+        state.ultimaMsg = 'Em posição ' + state.posicao.par + ' @ ' + state.posicao.entrada +
+          ' · variação ' + pct.toFixed(2) + '% · alvo +' + CONFIG.TAKE_PROFIT + '% / corte -' + CONFIG.STOP_LOSS + '%';
+      }
+      return;
+    }
+
+    // 3) sem posição: entra sozinho na melhor nota
+    if (top.score >= CONFIG.SCORE_COMPRA) {
+      await abrirPosicao(top);
+    } else {
+      state.ultimaMsg = 'Vigiando ' + radar.length + ' moedas · melhor: ' + top.par +
+        ' nota ' + top.score + '/100 — entra quando nota ≥ ' + CONFIG.SCORE_COMPRA;
     }
   } catch (e) {
     log('ERRO', e.message);
@@ -172,13 +313,13 @@ function startEngine() {
   if (engineTimer) return;
   engineCycle();
   engineTimer = setInterval(engineCycle, CONFIG.CICLO_MS);
-  log('INFO', `Motor iniciado — ${CONFIG.INST_ID} ${CONFIG.BAR} | modo ${MODO_REAL ? 'REAL (ordens na OKX)' : 'SIMULADO (papel)'}`);
+  log('INFO', 'Motor v2 iniciado — radar de ' + CONFIG.RADAR_PARES + ' moedas · nota ≥ ' +
+    CONFIG.SCORE_COMPRA + ' entra · alvo +' + CONFIG.TAKE_PROFIT + '% · corte -' + CONFIG.STOP_LOSS +
+    '% | modo ' + (MODO_REAL ? 'REAL (ordens na OKX)' : 'SIMULADO'));
 }
-
-// ═══════════ FIM DO BLOCO 1/4 ═══════════
-// → Cole o BLOCO 2/4 EXATAMENTE ABAIXO desta linha.
+// 🏁 FIM DO BLOCO 1/4 (motor v2 completo) → o próximo colado é o BLOCO 2
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 2/4 — VISUAL — PARTE A
+//  MoneyAI — server.js : BLOCO 2/4 — VISUAL — PARTE A (v2)
 // ═══════════════════════════════════════════════════════════
 const PAINEL_HTML = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -227,6 +368,7 @@ const PAINEL_HTML = `<!DOCTYPE html>
     color:#04150a; border-radius:9px; font-size:18px; font-weight:800; }
   .chip{ font-size:10px; color:var(--cinza); border:1px solid var(--borda);
     padding:4px 8px; border-radius:99px; letter-spacing:1px; }
+  .chip.alerta{ color:#facc15; border-color:rgba(234,179,8,.5); }
   .header-dir{ display:flex; align-items:center; gap:10px; }
   .status{ display:flex; align-items:center; gap:7px; color:var(--cinza); font-size:13px; }
   .dot{ width:9px; height:9px; border-radius:99px; background:var(--verde);
@@ -246,6 +388,9 @@ const PAINEL_HTML = `<!DOCTYPE html>
   .grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; }
   .stat{ background:var(--fundo); border:1px solid var(--borda);
     border-radius:10px; padding:14px; }
+  .rotulo{ font-size:11px; color:var(--cinza); text-transform:uppercase; letter-spacing:.8px; }
+  .valor{ font-size:22px; font-weight:700; margin-top:4px; }
+  .nota{ font-size:11px; color:var(--cinza); margin-top:3px; }
   .pos{ color:var(--verde); } .neg{ color:var(--vermelho); } .neutro{ color:var(--amarelo); }
   table{ width:100%; border-collapse:collapse; font-size:13px; }
   th{ text-align:left; color:var(--cinza); font-size:11px; padding:8px 10px; }
@@ -257,6 +402,15 @@ const PAINEL_HTML = `<!DOCTYPE html>
   .l-INFO{ color:var(--cinza); } .l-TRADE{ color:var(--verde); }
   .l-ERRO{ color:var(--vermelho); } .l-WARN{ color:var(--amarelo); }
   .vazio{ color:var(--cinza); text-align:center; padding:26px; font-size:13px; }
+
+  /* ---------- RADAR ---------- */
+  .barra{ display:inline-block; width:90px; height:6px; border-radius:99px;
+    background:var(--borda); overflow:hidden; vertical-align:middle; }
+  .barra > i{ display:block; height:100%; background:var(--verde); }
+  .tag{ font-size:11px; padding:3px 8px; border-radius:99px;
+    border:1px solid var(--borda); color:var(--cinza); white-space:nowrap; }
+  .tag.alvo{ color:var(--verde); border-color:rgba(34,197,94,.5); }
+  .tag.forte{ color:#facc15; border-color:rgba(234,179,8,.5); }
 </style>
 </head>
 <body>
@@ -290,6 +444,7 @@ const PAINEL_HTML = `<!DOCTYPE html>
     <div class="abas">
       <button class="aba ativa" data-alvo="painel">Painel</button>
       <button class="aba" data-alvo="graficos">Gráficos</button>
+      <button class="aba" data-alvo="radar">Radar</button>
       <button class="aba" data-alvo="historico">Histórico</button>
       <button class="aba" data-alvo="logs">Logs</button>
     </div>
@@ -297,30 +452,43 @@ const PAINEL_HTML = `<!DOCTYPE html>
       <div class="conteudo ativa" id="c-painel">
         <div class="painel"><div class="grid">
           <div class="stat"><div class="rotulo">Preço (USDT)</div>
-            <div class="valor" id="v-preco">—</div><div class="nota" id="n-par">BTC-USDT</div></div>
+            <div class="valor" id="v-preco">—</div><div class="nota" id="n-par">radar…</div></div>
           <div class="stat"><div class="rotulo">RSI</div>
             <div class="valor neutro" id="v-rsi">—</div><div class="nota" id="n-rsi">neutro</div></div>
+          <div class="stat"><div class="rotulo">Nota do robô</div>
+            <div class="valor" id="v-score">—</div><div class="nota" id="n-score">score 0–100</div></div>
           <div class="stat"><div class="rotulo">Posição</div>
             <div class="valor" id="v-pos">—</div><div class="nota">estado do robô</div></div>
           <div class="stat"><div class="rotulo">P&amp;L realizado</div>
             <div class="valor" id="v-pnl">0,00</div><div class="nota">USDT acumulado</div></div>
+          <div class="stat"><div class="rotulo">Wins</div>
+            <div class="valor pos" id="v-wins">0</div><div class="nota">entradas com lucro</div></div>
+          <div class="stat"><div class="rotulo">Losses</div>
+            <div class="valor neg" id="v-losses">0</div><div class="nota">entradas com perda</div></div>
           <div class="stat"><div class="rotulo">Ciclos</div>
-            <div class="valor" id="v-ciclos">0</div><div class="nota">execuções do motor</div></div>
+            <div class="valor" id="v-ciclos">0</div><div class="nota">varreduras do radar</div></div>
         </div></div>
       </div>
       <div class="conteudo" id="c-graficos">
         <div class="painel">
-          <div class="rotulo">PREÇO — últimas leituras</div>
+          <div class="rotulo">PREÇO — melhor moeda do radar</div>
           <canvas id="g-preco" width="860" height="240"></canvas>
           <div class="rotulo" style="margin-top:14px">RSI (14) — faixas 30 / 70</div>
           <canvas id="g-rsi" width="860" height="240"></canvas>
         </div>
       </div>
+      <div class="conteudo" id="c-radar">
+        <div class="painel">
+          <table><thead><tr><th>Moeda</th><th>Preço</th><th>RSI</th><th>Nota</th><th>Situação</th></tr></thead>
+          <tbody id="corpo-radar"></tbody></table>
+          <div class="vazio" id="vazio-radar">varrendo o mercado na primeira passada…</div>
+        </div>
+      </div>
       <div class="conteudo" id="c-historico">
         <div class="painel">
-          <table><thead><tr><th>Data</th><th>Tipo</th><th>Preço</th><th>Qtd</th><th>Motivo</th><th>P&amp;L</th></tr></thead>
+          <table><thead><tr><th>Data</th><th>Moeda</th><th>Tipo</th><th>Preço</th><th>Motivo</th><th>P&amp;L</th></tr></thead>
           <tbody id="corpo-hist"></tbody></table>
-          <div class="vazio" id="vazio-hist">Nenhum trade ainda — o robô está esperando o RSI sair da zona neutra.</div>
+          <div class="vazio" id="vazio-hist">Nenhum trade ainda — o radar está escolhendo a primeira moeda.</div>
         </div>
       </div>
       <div class="conteudo" id="c-logs">
@@ -333,7 +501,7 @@ const PAINEL_HTML = `<!DOCTYPE html>
 </body>
 </html>`;
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 3/4 — SCRIPT DO PAINEL — PARTE A
+//  MoneyAI — server.js : BLOCO 3/4 — SCRIPT DO PAINEL — PARTE A (v2)
 // ═══════════════════════════════════════════════════════════
 const APP_JS = `
 'use strict';
@@ -342,7 +510,7 @@ var $ = function(id){ return document.getElementById(id); };
 
 // ---------- utilidades ----------
 function fmtPreco(n){
-  return n == null ? '—' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  return n == null ? '—' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
 }
 function fmt2(n){ return (n >= 0 ? '+' : '') + Number(n).toFixed(2).replace('.', ','); }
 function hoje(t){ return new Date(t).toLocaleString('pt-BR'); }
@@ -404,21 +572,29 @@ $('btn-power').addEventListener('click', async function(){
   if (r && r.ok === true){ pintarStatus(); carregar(); }
 });
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 3/4 — SCRIPT DO PAINEL — PARTE B
+//  MoneyAI — server.js : BLOCO 3/4 — SCRIPT DO PAINEL — PARTE B (v2)
 // ═══════════════════════════════════════════════════════════
+
+var pausadoLocal = false;
 
 function pintarStatus(){
   var dot = $('dot');
-  if (botLigadoLocal) {
+  var btn = $('btn-power');
+  if (!botLigadoLocal) {
+    dot.classList.add('off');
+    $('txt-status').textContent = 'desligado';
+    btn.textContent = 'OFF';
+    btn.classList.add('off');
+  } else if (pausadoLocal) {
+    dot.classList.add('off');
+    $('txt-status').textContent = 'pausado (losses)';
+    btn.textContent = 'ON';
+    btn.classList.remove('off');
+  } else {
     dot.classList.remove('off');
     $('txt-status').textContent = 'operando';
-    $('btn-power').textContent = 'ON';
-    $('btn-power').classList.remove('off');
-  } else {
-    dot.classList.add('off');
-    $('txt-status').textContent = 'pausado';
-    $('btn-power').textContent = 'OFF';
-    $('btn-power').classList.add('off');
+    btn.textContent = 'ON';
+    btn.classList.remove('off');
   }
 }
 
@@ -428,24 +604,49 @@ async function carregar(){
   var d = r.dados;
   $('chip-modo').textContent = d.modoReal ? 'MODO REAL' : 'MODO SIMULADO';
   botLigadoLocal = d.botLigado;
+  pausadoLocal = Boolean(d.pausado);
   pintarStatus();
   $('app-mensagem').textContent = d.msg || '…';
   $('v-preco').textContent = fmtPreco(d.preco);
-  $('n-par').textContent = d.par + ' · ' + d.bar;
+  $('n-par').textContent = d.pos ? ('em posição: ' + d.pos.par) :
+    ((d.melhor && d.melhor.par) ? 'melhor do radar: ' + d.melhor.par : 'radar…');
   $('v-rsi').textContent = d.rsi == null ? '—' : d.rsi.toFixed(1).replace('.', ',');
   var classeRSI = (d.rsi != null && d.rsi <= 30) ? 'pos' : ((d.rsi != null && d.rsi >= 70) ? 'neg' : 'neutro');
   $('v-rsi').className = 'valor ' + classeRSI;
   $('n-rsi').textContent = d.rsi == null ? 'sem dados' :
     (d.rsi <= 30 ? 'sobrevendido' : (d.rsi >= 70 ? 'sobrecomprado' : 'neutro'));
+  var nota = (d.melhor && d.melhor.score != null) ? d.melhor.score : '—';
+  $('v-score').textContent = nota;
+  $('n-score').textContent = 'entra quando nota ≥ ' + (d.limite || 65);
   if (d.pos) { $('v-pos').textContent = 'COMPRADO'; $('v-pos').className = 'valor pos'; }
   else { $('v-pos').textContent = '—'; $('v-pos').className = 'valor'; }
   $('v-pnl').textContent = fmt2(d.pnl);
   $('v-pnl').className = 'valor ' + (d.pnl >= 0 ? 'pos' : 'neg');
+  $('v-wins').textContent = d.wins;
+  $('v-losses').textContent = d.losses;
   $('v-ciclos').textContent = d.ciclos;
+  pintarRadar(d.radar || [], d.pos ? d.pos.par : null);
   pintarHistorico(d.hist || []);
   pintarLogs(d.logs || []);
   desenharPreco(d.serie || []);
   desenharRSI(d.serie || []);
+}
+
+function pintarRadar(radar, meuPar){
+  var tem = radar && radar.length;
+  $('vazio-radar').style.display = tem ? 'none' : '';
+  if (!tem) { $('corpo-radar').innerHTML = ''; return; }
+  $('corpo-radar').innerHTML = radar.map(function(r, i){
+    var sit;
+    if (meuPar && r.par === meuPar) sit = '<span class="tag alvo">EM POSIÇÃO</span>';
+    else if (i === 0) sit = '<span class="tag forte">MELHOR AGORA</span>';
+    else sit = '<span class="tag">—</span>';
+    var rsi = r.rsi == null ? '—' : r.rsi.toFixed(1).replace('.', ',');
+    var nota = r.score == null ? 0 : r.score;
+    return '<tr><td>' + r.par + '</td><td>' + fmtPreco(r.preco) + '</td><td>' + rsi +
+      '</td><td><span class="barra"><i style="width:' + Math.max(0, Math.min(100, nota)) +
+      '%"></i></span> ' + (r.score == null ? '—' : r.score) + '</td><td>' + sit + '</td></tr>';
+  }).join('');
 }
 
 function pintarHistorico(hist){
@@ -454,8 +655,8 @@ function pintarHistorico(hist){
     var tipo = t.tipo === 'BUY' ? 'COMPRA' : 'VENDA';
     var pnlTxt = t.pnl == null ? '—' : fmt2(t.pnl);
     var pnlCls = (t.pnl || 0) >= 0 ? 'pos' : 'neg';
-    return '<tr><td>' + hoje(t.t) + '</td><td>' + tipo + '</td><td>' + fmtPreco(t.preco) +
-      '</td><td>' + (t.qtd != null ? t.qtd.toFixed(8) : '—') + '</td><td>' + (t.motivo || '') +
+    return '<tr><td>' + hoje(t.t) + '</td><td>' + (t.par || '—') + '</td><td>' + tipo +
+      '</td><td>' + fmtPreco(t.preco) + '</td><td>' + (t.motivo || '') +
       '</td><td class="' + pnlCls + '">' + pnlTxt + '</td></tr>';
   }).join('');
 }
@@ -517,8 +718,7 @@ setInterval(carregar, 15000);
 // fim do APP_JS
 `;
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 4/4 — SERVIDOR + LOGIN (FINAL)
-//  v1.1
+//  MoneyAI — server.js : BLOCO 4/4 — SERVIDOR + LOGIN (v2.0 — FINAL)
 // ═══════════════════════════════════════════════════════════
 const http = require('http');
 
@@ -616,17 +816,21 @@ const server = http.createServer(async function(req, res) {
         dados: {
           modoReal: state.modoReal,
           botLigado: state.botLigado,
-          msg: state.ultimaMsg,
-          preco: state.preco,
-          rsi: state.rsi,
-          par: CONFIG.INST_ID,
-          bar: CONFIG.BAR,
-          pnl: state.realizado,
-          ciclos: state.ciclos,
-          pos: state.posicao ? { entrada: state.posicao.entrada } : null,
-          hist: tradeHistory.slice(0, 50),
-          logs: botLogs.slice(0, 60),
-          serie: state.Serie.slice(-120),
+          pausado:   state.pausado,          // ⭐ novo: pausa por losses
+          msg:       state.ultimaMsg,
+          preco:     state.preco,
+          rsi:       state.rsi,
+          melhor:    state.melhor,          // { par, preco, rsi, score }
+          limite:    CONFIG.SCORE_COMPRA,   // ⭐ nota mínima p/ entrar
+          radar:     state.radar.slice(0, 40),
+          pos:       state.posicao ? { par: state.posicao.par, entrada: state.posicao.entrada } : null,
+          pnl:       state.realizado,
+          wins:      state.wins,            // ⭐ novo
+          losses:    state.losses,          // ⭐ novo
+          ciclos:    state.ciclos,
+          hist:      tradeHistory.slice(0, 60),
+          logs:      botLogs.slice(0, 60),
+          serie:     state.Serie.slice(-120),
         },
       });
       return;
@@ -635,6 +839,12 @@ const server = http.createServer(async function(req, res) {
     if (rota === '/api/power' && req.method === 'POST') {
       const body = await lerBody(req);
       state.botLigado = body.on !== false;
+      // ⭐ ligar de novo = tirar a pausa dos losses seguidos
+      if (body.on === true && state.pausado) {
+        state.pausado = false;
+        state.lossesSeguidos = 0;
+        log('INFO', 'Pausa de losses cancelada — robô de volta ao jogo');
+      }
       log('INFO', state.botLigado ? 'Bot LIGADO pelo painel' : 'Bot DESLIGADO pelo painel');
       mandarJSON(200, { ok: true });
       return;
@@ -650,8 +860,8 @@ const server = http.createServer(async function(req, res) {
 
 const PORTA = Number(process.env.PORT) || 3000;
 server.listen(PORTA, function() {
-  log('INFO', 'Servidor no ar na porta ' + PORTA);
+  log('INFO', 'Servidor v2.0 no ar na porta ' + PORTA);
   startEngine();
 });
 
-// ═══════════ FIM DO ARQUIVO — MoneyAI v1.1 ═══════════
+// ═══════════ FIM DO ARQUIVO — MoneyAI v2.0 ═══════════
