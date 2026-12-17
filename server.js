@@ -718,7 +718,8 @@ setInterval(carregar, 15000);
 // fim do APP_JS
 `;
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js : BLOCO 4/4 — SERVIDOR + LOGIN (v2.0 — FINAL)
+//  MoneyAI — server.js : BLOCO 4/4 — SERVIDOR + LOGIN (v2.0.1)
+//  ⭐ v2.0.1: /ping público + rota "/" aceita HEAD (UptimeRobot usa HEAD)
 // ═══════════════════════════════════════════════════════════
 const http = require('http');
 
@@ -768,10 +769,21 @@ const server = http.createServer(async function(req, res) {
   }
 
   try {
+    // ---------- ⭐ NOVO (v2.0.1): health check PÚBLICO pro monitor ----------
+    // UptimeRobot manda HEAD por padrão — por isso a rota responde a QUALQUER
+    // método, sempre com 200 "pong", SEM pedir senha. Primeira rota do arquivo!
+    if (rota === '/ping' || rota === '/ping/') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(req.method === 'HEAD' ? undefined : 'pong');
+      return;
+    }
+
     // ---------- página principal (HTML do Bloco 2) ----------
-    if (rota === '/' && req.method === 'GET') {
+    // ⭐ mudou (v2.0.1): aceita GET **e** HEAD (antes era só GET — e o
+    //    monitor, que usa HEAD, escorregava pro 401 lá embaixo)
+    if (rota === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(PAINEL_HTML);
+      res.end(req.method === 'HEAD' ? undefined : PAINEL_HTML);
       return;
     }
 
@@ -816,17 +828,17 @@ const server = http.createServer(async function(req, res) {
         dados: {
           modoReal: state.modoReal,
           botLigado: state.botLigado,
-          pausado:   state.pausado,          // ⭐ novo: pausa por losses
+          pausado:   state.pausado,          // pausa por losses
           msg:       state.ultimaMsg,
           preco:     state.preco,
           rsi:       state.rsi,
           melhor:    state.melhor,          // { par, preco, rsi, score }
-          limite:    CONFIG.SCORE_COMPRA,   // ⭐ nota mínima p/ entrar
+          limite:    CONFIG.SCORE_COMPRA,   // nota mínima p/ entrar
           radar:     state.radar.slice(0, 40),
           pos:       state.posicao ? { par: state.posicao.par, entrada: state.posicao.entrada } : null,
           pnl:       state.realizado,
-          wins:      state.wins,            // ⭐ novo
-          losses:    state.losses,          // ⭐ novo
+          wins:      state.wins,
+          losses:    state.losses,
           ciclos:    state.ciclos,
           hist:      tradeHistory.slice(0, 60),
           logs:      botLogs.slice(0, 60),
@@ -839,7 +851,7 @@ const server = http.createServer(async function(req, res) {
     if (rota === '/api/power' && req.method === 'POST') {
       const body = await lerBody(req);
       state.botLigado = body.on !== false;
-      // ⭐ ligar de novo = tirar a pausa dos losses seguidos
+      // ligar de novo = tirar a pausa dos losses seguidos
       if (body.on === true && state.pausado) {
         state.pausado = false;
         state.lossesSeguidos = 0;
@@ -860,8 +872,8 @@ const server = http.createServer(async function(req, res) {
 
 const PORTA = Number(process.env.PORT) || 3000;
 server.listen(PORTA, function() {
-  log('INFO', 'Servidor v2.0 no ar na porta ' + PORTA);
+  log('INFO', 'Servidor v2.0.1 no ar na porta ' + PORTA);
   startEngine();
 });
 
-// ═══════════ FIM DO ARQUIVO — MoneyAI v2.0 ═══════════
+// ═══════════ FIM DO ARQUIVO — MoneyAI v2.0.1 ═══════════
