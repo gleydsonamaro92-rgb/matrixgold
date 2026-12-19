@@ -376,15 +376,6 @@ ciclo();
 setInterval(ciclo, CONFIG.CICLO_MS);
 
 // 🏁 FIM DO BLOCO 1/4 — motor v3 completo (Blocos 2, 3 e 4 seguem abaixo, intocados)
-    // ── Botão ON/OFF: liga/desliga e destrava pausas individuais do time ──
-    if (rota === '/api/power' && req.method === 'POST') {
-      const body = await lerBody(req);
-      state.botLigado = body.on !== false;
-      if (body.on === true) despausarTime();
-      log('INFO', state.botLigado ? 'Bot LIGADO pelo painel' : 'Bot DESLIGADO pelo painel');
-      mandarJSON(200, { ok: true });
-      return;
-    }
 
     // ── DEMO ↔ REAL: a alavanca com trava tripla ──
     if (rota === '/api/modo' && req.method === 'POST') {
