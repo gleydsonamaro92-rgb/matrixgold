@@ -1,12 +1,12 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js · BLOCO 1/4 — v3.0 "EQUIPE DE IAs"
-//  PARTE 1 de 2 — do CONFIG até o RADAR COMPARTILHADO
+//  MoneyAI v3.0 "EQUIPE DE IAs" — server.js
+//  ENTREGA 1 de 6 — MOTOR A: config, indicadores, 3 mentes, radar
 //  🧮 MATRIX · 🔥 VULCAN · 🦅 FALCON — 1 radar, 3 mentes
 // ═══════════════════════════════════════════════════════════
 'use strict';
 const crypto = require('crypto');
 
-// ---------- CONFIG (tudo ajustável por Environment na Render) ----------
+// ---------- CONFIG (ajustável por Environment na Render) ----------
 const CONFIG = {
   RADAR_PARES:  Number(process.env.RADAR_PARES || 40),
   RSI_PERIOD:   14,
@@ -16,7 +16,7 @@ const CONFIG = {
   // MATRIX 🧮 (pullback na tendência de alta)
   SCORE_COMPRA: Number(process.env.SCORE_COMPRA || 55),
   SCORE_VENDA:  Number(process.env.SCORE_VENDA  || 40),
-  TAKE_PROFIT:  Number(process.env.TAKE_PROFIT  || 2),
+  TAKE_PROFIT:  Number(process.env.TAKE_PROFIT || 2),
   STOP_LOSS:    Number(process.env.STOP_LOSS    || 3),
   // VULCAN 🔥 (compra pânico esticado no primeiro sinal de vida)
   VULCAN_RSI:    Number(process.env.VULCAN_RSI    || 25),
@@ -226,10 +226,9 @@ async function varrerRadar() {
   return achados;
 }
 
-// ─── FIM DA PARTE 1 de 2 · A PARTE 2 cola LOGO ABAIXO ───
+// ─── FIM DA ENTREGA 1 de 6 · A ENTREGA 2 cola IMEDIATAMENTE abaixo disto ───
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI — server.js · BLOCO 1/4 — v3.0 "EQUIPE DE IAs"
-//  PARTE 2 de 2 — TIME, TRADES, CICLO e BOOT
+//  MoneyAI v3.0 — ENTREGA 2 de 6 — MOTOR B: time, trades, ciclo e boot
 // ═══════════════════════════════════════════════════════════
 
 // ---------- 🤖 O TIME: nome, missão, gatilhos e ficha individual ----------
@@ -258,7 +257,7 @@ const TIME = [
 ].map(ia => ({ ...ia, posicao: null, realizado: 0, wins: 0, losses: 0,
                lossesSeguidos: 0, pausado: false }));
 
-// ---------- Agrega a ficha do time pro painel (compatível com o formato v2) ----------
+// ---------- Agrega a ficha do time pro painel ----------
 function sincronizar() {
   const ativos = TIME.filter(i => i.posicao);
   state.posicao   = ativos.length ? { par: ativos[0].posicao.par, entrada: ativos[0].posicao.entrada } : null;
@@ -375,52 +374,15 @@ state.ultimaMsg = 'v3.0 no ar — primeira varredura em andamento…';
 ciclo();
 setInterval(ciclo, CONFIG.CICLO_MS);
 
-    // ── DEMO ↔ REAL: a alavanca com trava tripla ──
-    if (rota === '/api/modo' && req.method === 'POST') {
-      const body = await lerBody(req);
-      const temPos = TIME.some(i => i.posicao);
-      if (body.real === true && temPos && body.forcar !== true) {
-        mandarJSON(409, { precisaForcar: true,
-          erro: 'Há posições abertas — serão encerradas antes da troca. Confirme de novo.' });
-        return;
-      }
-      if (body.real === true && temPos) {
-        for (const ia of TIME) {
-          if (!ia.posicao) continue;
-          const c = radarCloses.get(ia.posicao.par);
-          const preco = c ? c[c.length - 1] : ia.posicao.entrada;
-          try { await fecharPosicao(ia, preco, 'encerrada pela troca de modo'); }
-          catch (e) { log('ERRO', ia.nome + ' ao encerrar: ' + e.message); }
-        }
-      }
-      if (body.real === true && !CHAVES_OK) {
-        mandarJSON(400, { erro: 'Chaves OKX ausentes na Render (OKX_API_KEY / OKX_API_SECRET / OKX_API_PASSPHRASE) — cadastre no Environment e reinicie.' });
-        return;
-      }
-      state.modoReal = Boolean(body.real);
-      log('WARN', state.modoReal
-        ? '🔴 MODO REAL ATIVADO pelo painel — daqui pra frente é dinheiro de verdade'
-        : '🎮 MODO SIMULADO reativado pelo painel');
-      mandarJSON(200, { ok: true, modoReal: state.modoReal });
-      return;
-    }
-
-    // ── Fichas do time (o painel MT5 vai beber daqui) ──
-    if (rota === '/api/time' && req.method === 'GET') {
-      mandarJSON(200, TIME.map(ia => ({
-        nome: ia.nome, emoji: ia.emoji, missao: ia.missao, pausado: ia.pausado,
-        posicao: ia.posicao ? { par: ia.posicao.par, entrada: ia.posicao.entrada } : null,
-        wins: ia.wins, losses: ia.losses, realizado: Number(ia.realizado.toFixed(6)),
-      })));
-      return;
-    }
-// ═════════════════════════════════════════════════════════════════
-//  MoneyAI v3.0 — PARTE 3-A de 4 — SERVIDOR HTTP + ROTAS + ganchos
-// ═════════════════════════════════════════════════════════════════
+// ─── FIM DA ENTREGA 2 de 6 · A ENTREGA 3 cola IMEDIATAMENTE abaixo disto ───
+// ═══════════════════════════════════════════════════════════
+//  MoneyAI v3.0 — ENTREGA 3 de 6 — SERVIDOR + HELPERS (Parte 3-A)
+// ═══════════════════════════════════════════════════════════
 const http = require('http');
 const PORT      = process.env.PORT || 3000;
 const API_TOKEN = process.env.API_TOKEN || 'moneyai2026';
 
+// ---------- HELPERS DE HTTP ----------
 function mandarJSON(res, codigo, obj) {
   res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(obj));
@@ -438,6 +400,8 @@ function autorizado(req) {
   const u = new URL(req.url, 'http://x');
   return u.searchParams.get('token') === API_TOKEN;
 }
+
+// ---------- FICHA INDIVIDUAL DE CADA IA (o painel bebe daqui) ----------
 function fichaDoTime(ia) {
   let pos = null;
   if (ia.posicao) {
@@ -451,8 +415,8 @@ function fichaDoTime(ia) {
            realizado: Number(ia.realizado.toFixed(6)) };
 }
 
-// ── PAINEL: 3 ganchos (3-B/3-C/3-D substituem cada um) ──
-// ═══ MoneyAI v3.0 — PARTE 3-B de 4 — CSS do painel (skin MT5) ═══
+// ─── GANCHO DO PAINEL: a ENTREGA 4 (CSS skin MT5) cola IMEDIATAMENTE abaixo disto ───
+// ═══ MoneyAI v3.0 — ENTREGA 4 de 6 — PAINEL: CSS (skin MT5, Parte 3-B) ═══
 const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v3</title>
 <style>
 *{box-sizing:border-box}
@@ -510,7 +474,8 @@ body{background:#0d0f13;color:#d6dce5;font-family:'Consolas','Courier New',monos
 ::-webkit-scrollbar-thumb{background:#2a2f3a;border-radius:5px}
 ::-webkit-scrollbar-track{background:#0d0f13}
 </style></head>`;
-// ═══ MoneyAI v3.0 — PARTE 3-C de 4 — HTML do painel ═══
+// ─── FIM DA ENTREGA 4 de 6 · A ENTREGA 5 (HTML do painel) cola IMEDIATAMENTE abaixo ───
+// ═══ MoneyAI v3.0 — ENTREGA 5 de 6 — PAINEL: HTML (Parte 3-C) ═══
 const PAINEL_CORPO = `<body>
 <div id="login">
   <h1>MATRIXGOLD</h1>
@@ -570,7 +535,8 @@ const PAINEL_CORPO = `<body>
     </table>
   </div>
 </div>`;
-// ═══ MoneyAI v3.0 — PARTE 3-D de 4 — JS do painel (fios elétricos) + fecho ═══
+// ─── FIM DA ENTREGA 5 de 6 · A ENTREGA 6 (JS + servidor/rotas) cola IMEDIATAMENTE abaixo ───
+// ═══ MoneyAI v3.0 — ENTREGA 6 de 6 — JS do painel + servidor e rotas (Parte 3-D) ═══
 const PAINEL_JSEXT = `<script>
 var TOKEN = localStorage.getItem('mg_token') || '';
 var estado = null;
@@ -718,19 +684,23 @@ function atualizar(){
 })();
 setInterval(function(){ if(TOKEN && $('app').style.display === 'block') atualizar(); }, 5000);
 </script></body></html>`;
-const PAINEL_HTML  = PAINEL_HEAD + PAINEL_CORPO + PAINEL_JSEXT;
 
-// ── SERVIDOR ──
+// ── A função atualiza a cada 5s: mudo o intervalo aqui em cima se quiser ──
+const PAINEL_HTML = PAINEL_HEAD + PAINEL_CORPO + PAINEL_JSEXT;
+
+// ─────────────── SERVIDOR E ROTAS ───────────────
 const server = http.createServer(async (req, res) => {
   const rota = req.url.split('?')[0];
   try {
     if (rota === '/ping' || rota === '/ping/') {
       if (req.method === 'HEAD') { res.writeHead(200); res.end(); return; }
-      mandarJSON(res, 200, { ok: true, ts: Date.now() }); return;
+      mandarJSON(res, 200, { ok: true, ts: Date.now() });
+      return;
     }
     if (rota === '/' || rota === '/index.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(PAINEL_HTML); return;
+      res.end(PAINEL_HTML);
+      return;
     }
     if (!autorizado(req)) { mandarJSON(res, 401, { erro: 'token invalido' }); return; }
 
@@ -761,9 +731,13 @@ const server = http.createServer(async (req, res) => {
     if (rota === '/api/modo' && req.method === 'POST') {
       const body = await lerBody(req);
       const temPos = TIME.some(i => i.posicao);
+      // trava 1: posicionado? exige confirmação dupla
       if (body.real === true && temPos && body.forcar !== true) {
-        mandarJSON(res, 409, { precisaForcar: true }); return;
+        mandarJSON(res, 409, { precisaForcar: true,
+          erro: 'Há posições abertas — serão encerradas antes da troca. Confirme de novo.' });
+        return;
       }
+      // trava 2: confirmado → encerra posições simuladas antes da troca
       if (body.real === true && temPos) {
         for (const ia of TIME) {
           if (!ia.posicao) continue;
@@ -773,18 +747,21 @@ const server = http.createServer(async (req, res) => {
           catch (e) { log('ERRO', ia.nome + ' ao encerrar: ' + e.message); }
         }
       }
+      // trava 3: sem chaves na Render? REAL não sai nem por decreto
       if (body.real === true && !CHAVES_OK) {
-        mandarJSON(res, 400, { erro: 'Chaves OKX ausentes na Render — cadastre OKX_API_KEY / SECRET / PASSPHRASE no Environment.' });
+        mandarJSON(res, 400, { erro: 'Chaves OKX ausentes na Render — cadastre OKX_API_KEY / OKX_API_SECRET / OKX_API_PASSPHRASE no Environment e reinicie.' });
         return;
       }
       state.modoReal = Boolean(body.real);
       log('WARN', state.modoReal
-        ? '🔴 MODO REAL ATIVADO pelo painel — dinheiro de verdade'
+        ? '🔴 MODO REAL ATIVADO pelo painel — daqui pra frente é dinheiro de verdade'
         : '🎮 MODO SIMULADO reativado pelo painel');
       mandarJSON(res, 200, { ok: true, modoReal: state.modoReal }); return;
     }
     mandarJSON(res, 404, { erro: 'rota ' + rota });
-  } catch (e) { mandarJSON(res, 500, { erro: e.message }); }
+  } catch (e) {
+    mandarJSON(res, 500, { erro: e.message });
+  }
 });
 server.listen(PORT, () => log('INFO', 'Servidor HTTP na porta ' + PORT + ' — painel e API no ar'));
-// ── FIM PARTE 3-A — 3-B/3-C/3-D entram substituindo os 3 ganchos ──
+// ═══ FIM DO server.js · MoneyAI v3.0 "EQUIPE DE IAs" — OBRA COMPLETA 🚀 ═══
