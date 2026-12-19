@@ -425,3 +425,377 @@ setInterval(ciclo, CONFIG.CICLO_MS);
       })));
       return;
     }
+// ═════════════════════════════════════════════════════════════════
+//  MoneyAI v3.0 — PARTE 3-A de 4 — SERVIDOR HTTP + ROTAS + ganchos
+// ═════════════════════════════════════════════════════════════════
+const http = require('http');
+const PORT      = process.env.PORT || 3000;
+const API_TOKEN = process.env.API_TOKEN || 'moneyai2026';
+
+function mandarJSON(res, codigo, obj) {
+  res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(obj));
+}
+function lerBody(req) {
+  return new Promise(resolve => {
+    let d = '';
+    req.on('data', ch => { d += ch; if (d.length > 100000) req.destroy(); });
+    req.on('end', () => { try { resolve(JSON.parse(d || '{}')); } catch (e) { resolve({}); } });
+  });
+}
+function autorizado(req) {
+  const h = req.headers['authorization'] || '';
+  if (h.replace(/^Bearer\s+/i, '') === API_TOKEN) return true;
+  const u = new URL(req.url, 'http://x');
+  return u.searchParams.get('token') === API_TOKEN;
+}
+function fichaDoTime(ia) {
+  let pos = null;
+  if (ia.posicao) {
+    const c = radarCloses.get(ia.posicao.par);
+    const p = (c && c.length) ? c[c.length - 1] : ia.posicao.entrada;
+    pos = { par: ia.posicao.par, entrada: ia.posicao.entrada, precoAtual: p,
+            varPct: ((p - ia.posicao.entrada) / ia.posicao.entrada) * 100 };
+  }
+  return { nome: ia.nome, emoji: ia.emoji, missao: ia.missao, pausado: ia.pausado,
+           posicao: pos, wins: ia.wins, losses: ia.losses,
+           realizado: Number(ia.realizado.toFixed(6)) };
+}
+
+// ── PAINEL: 3 ganchos (3-B/3-C/3-D substituem cada um) ──
+// ═══ MoneyAI v3.0 — PARTE 3-B de 4 — CSS do painel (skin MT5) ═══
+const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v3</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#0d0f13;color:#d6dce5;font-family:'Consolas','Courier New',monospace;font-size:13px;padding:14px;max-width:1100px;margin:0 auto}
+#login{background:#16181d;border:1px solid #3a3f4b;border-radius:4px;padding:26px;max-width:420px;margin:90px auto;text-align:center;box-shadow:inset 0 1px 0 #2a2f3a}
+#login h1{color:#f7b32b;letter-spacing:4px;font-size:20px;margin:0 0 4px}
+#login p{color:#8b93a3;font-size:11px;margin:0 0 14px}
+#login input{width:100%;padding:10px;background:#0d0f13;border:1px solid #3a3f4b;border-radius:3px;color:#fff;font-family:inherit;font-size:13px}
+#login button{margin-top:10px;width:100%;padding:10px;background:#2e7fd6;color:#fff;border:none;border-radius:3px;font-family:inherit;font-weight:700;letter-spacing:1px;cursor:pointer}
+#app{display:none}
+#mt5-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#16181d;border:1px solid #3a3f4b;border-radius:4px;padding:9px 14px;margin-bottom:10px;box-shadow:inset 0 1px 0 #2a2f3a}
+#mt5-top .logo{font-weight:800;letter-spacing:3px;color:#f7b32b;font-size:14px}
+.mt5-chip{font-size:11px;letter-spacing:1px;color:#8b93a3}
+.mt5-chip b{color:#fff}
+.mt5-sep{width:1px;height:22px;background:#3a3f4b}
+.mt5-toggle{display:flex;border:1px solid #3a3f4b;border-radius:3px;overflow:hidden}
+.mt5-btn{padding:7px 20px;font-size:12px;font-weight:700;letter-spacing:1px;border:none;cursor:pointer;background:#23272f;color:#9aa2b1;font-family:inherit;transition:filter .15s}
+.mt5-btn:hover{filter:brightness(1.25)}
+.mt5-btn.ativo-demo{background:#2e7fd6;color:#fff;box-shadow:inset 0 1px 0 #5a9ee0}
+.mt5-btn.ativo-real{background:#d63a3a;color:#fff;box-shadow:inset 0 1px 0 #f07a7a}
+.mt5-led{width:10px;height:10px;border-radius:50%;background:#39b54a;box-shadow:0 0 7px #39b54a;flex:none}
+.mt5-led.real{background:#ff3b30;box-shadow:0 0 7px #ff3b30;animation:pisca 1s infinite}
+@keyframes pisca{50%{opacity:.35}}
+.mt5-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-bottom:12px}
+.ia-card{background:#16181d;border:1px solid #3a3f4b;border-radius:4px;padding:12px;box-shadow:inset 0 1px 0 #2a2f3a}
+.ia-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #2a2f3a;padding-bottom:8px;margin-bottom:8px}
+.ia-nome{font-weight:800;letter-spacing:1px;font-size:13px}
+.ia-status{font-size:10px;letter-spacing:1px;padding:3px 8px;border-radius:2px;font-weight:700}
+.ia-status.cacando{background:#173a5e;color:#7db8ff}
+.ia-status.posicionado{background:#14432a;color:#57d979}
+.ia-status.pausado{background:#4a3512;color:#f7b32b}
+.ia-grid{font-size:12px;line-height:1.7;color:#9aa2b1}
+.ia-grid b{color:#fff}
+.abas{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.aba{background:#16181d;border:1px solid #3a3f4b;border-radius:4px 4px 0 0;padding:8px 18px;cursor:pointer;font-family:inherit;font-size:12px;letter-spacing:1px;color:#8b93a3;font-weight:700}
+.aba.ativa{background:#23272f;color:#f7b32b;border-color:#f7b32b}
+.painel{background:#16181d;border:1px solid #3a3f4b;border-radius:4px;padding:14px;margin-bottom:12px}
+.painel.oculto{display:none}
+.tabela{width:100%;border-collapse:collapse;font-size:12px}
+.tabela th{background:#23272f;color:#8b93a3;text-align:left;padding:7px 9px;border:1px solid #2a2f3a;letter-spacing:1px;font-size:11px}
+.tabela td{padding:6px 9px;border:1px solid #2a2f3a;color:#9aa2b1}
+.tabela tr:nth-child(even) td{background:#12141a}
+.num-pos{color:#57d979}
+.num-neg{color:#f07a7a}
+.grade-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.campo{background:#12141a;border:1px solid #2a2f3a;border-radius:3px;padding:10px}
+.campo .rotulo{font-size:10px;letter-spacing:2px;color:#8b93a3}
+.campo .valor{font-size:18px;font-weight:800;color:#fff;margin-top:4px}
+#btnPower{padding:7px 16px;font-size:12px;font-weight:700;letter-spacing:1px;border:none;border-radius:3px;cursor:pointer;font-family:inherit}
+#btnPower.on{background:#39b54a;color:#0d0f13}
+#btnPower.off{background:#d63a3a;color:#fff}
+#aviso{display:none;background:#4a3512;color:#f7b32b;border:1px solid #f7b32b;border-radius:3px;padding:8px 12px;font-size:11px;margin-bottom:10px}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#2a2f3a;border-radius:5px}
+::-webkit-scrollbar-track{background:#0d0f13}
+</style></head>`;
+// ═══ MoneyAI v3.0 — PARTE 3-C de 4 — HTML do painel ═══
+const PAINEL_CORPO = `<body>
+<div id="login">
+  <h1>MATRIXGOLD</h1>
+  <p>MoneyAI v3.0 · acesso restrito</p>
+  <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
+  <button onclick="entrar()">ENTRAR</button>
+</div>
+<div id="app">
+  <div id="mt5-top">
+    <span class="logo">MATRIXGOLD</span>
+    <span class="mt5-led" id="mt5Led"></span>
+    <span class="mt5-chip" id="mt5Modo">MODO SIMULADO</span>
+    <div class="mt5-toggle">
+      <button class="mt5-btn" id="btnDemo" onclick="irModo(false)">DEMO</button>
+      <button class="mt5-btn" id="btnReal" onclick="irModo(true)">REAL</button>
+    </div>
+    <span class="mt5-sep"></span>
+    <span class="mt5-chip">CICLOS <b id="mt5Ciclos">—</b></span>
+    <span class="mt5-chip">W/L <b id="mt5Wl">—</b></span>
+    <span class="mt5-chip">P&amp;L <b id="mt5Pnl">—</b></span>
+    <button id="btnPower" class="on" style="margin-left:auto" onclick="power()">—</button>
+  </div>
+  <div class="mt5-cards" id="mt5Cards"></div>
+  <div id="aviso"></div>
+  <div class="abas">
+    <button class="aba ativa" id="abaResumo" onclick="mostrarAba('Resumo')">RESUMO</button>
+    <button class="aba" id="abaRadar" onclick="mostrarAba('Radar')">RADAR</button>
+    <button class="aba" id="abaHist" onclick="mostrarAba('Hist')">HISTÓRICO</button>
+    <button class="aba" id="abaLogs" onclick="mostrarAba('Logs')">LOGS</button>
+  </div>
+  <div class="painel" id="painelResumo">
+    <div class="grade-resumo">
+      <div class="campo"><div class="rotulo">STATUS</div><div class="valor" id="campoStatus">—</div></div>
+      <div class="campo"><div class="rotulo">MODO</div><div class="valor" id="campoModo">—</div></div>
+      <div class="campo"><div class="rotulo">P&amp;L REALIZADO (USDT)</div><div class="valor" id="campoPnl">—</div></div>
+      <div class="campo"><div class="rotulo">WINS / LOSSES</div><div class="valor" id="campoWl">—</div></div>
+      <div class="campo"><div class="rotulo">MELHOR OPORTUNIDADE</div><div class="valor" id="campoMelhor">—</div></div>
+      <div class="campo"><div class="rotulo">CICLOS</div><div class="valor" id="campoCiclos">—</div></div>
+    </div>
+  </div>
+  <div class="painel oculto" id="painelRadar">
+    <table class="tabela">
+      <thead><tr><th>PAR</th><th>PREÇO</th><th>🧮 MATRIX</th><th>🔥 VULCAN</th><th>🦅 FALCON</th><th>RSI</th></tr></thead>
+      <tbody id="corpoRadar"></tbody>
+    </table>
+  </div>
+  <div class="painel oculto" id="painelHist">
+    <table class="tabela">
+      <thead><tr><th>HORA</th><th>IA</th><th>TIPO</th><th>PAR</th><th>PREÇO</th><th>MOTIVO</th><th>P&amp;L</th></tr></thead>
+      <tbody id="corpoHist"></tbody>
+    </table>
+  </div>
+  <div class="painel oculto" id="painelLogs">
+    <table class="tabela">
+      <thead><tr><th>HORA</th><th>NÍVEL</th><th>MENSAGEM</th></tr></thead>
+      <tbody id="corpoLogs"></tbody>
+    </table>
+  </div>
+</div>`;
+// ═══ MoneyAI v3.0 — PARTE 3-D de 4 — JS do painel (fios elétricos) + fecho ═══
+const PAINEL_JSEXT = `<script>
+var TOKEN = localStorage.getItem('mg_token') || '';
+var estado = null;
+function $(id){ return document.getElementById(id); }
+function H(){ return { Authorization: TOKEN }; }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function fmt(v){ v = Number(v); if(!isFinite(v)) return '--'; if(v>=1000) return v.toFixed(2); if(v>=1) return v.toFixed(4); return v.toFixed(6); }
+function sinal(v){ return (v>=0?'+':''); }
+function cor(v){ return v>=0 ? 'num-pos' : 'num-neg'; }
+
+function entrar(){
+  TOKEN = $('token').value.trim();
+  fetch('/api/state', { headers: H() }).then(function(r){
+    if(!r.ok) throw new Error('401');
+    localStorage.setItem('mg_token', TOKEN);
+    $('login').style.display = 'none';
+    $('app').style.display = 'block';
+    atualizar();
+  }).catch(function(){ alert('Token invalido'); });
+}
+function power(){
+  fetch('/api/power', { method:'POST',
+    headers:{ 'Content-Type':'application/json', Authorization: TOKEN },
+    body: JSON.stringify({ on: !(estado && estado.botLigado) }) })
+    .then(function(r){ return r.json(); }).then(function(){ atualizar(); });
+}
+function mostrarAba(n){
+  ['Resumo','Radar','Hist','Logs'].forEach(function(a){
+    $('aba'+a).classList.toggle('ativa', a===n);
+    $('painel'+a).classList.toggle('oculto', a!==n);
+  });
+}
+function irModo(real){
+  if(estado && estado.modoReal === real) return;
+  if(real && !confirm('ATIVAR MODO REAL?\\n\\nDaqui pra frente cada compra usa DINHEIRO DE VERDADE na OKX.\\nConfirmar?')) return;
+  var h = { 'Content-Type':'application/json', Authorization: TOKEN };
+  fetch('/api/modo', { method:'POST', headers:h, body: JSON.stringify({ real: real }) })
+    .then(function(r){ return r.json(); })
+    .then(function(res){
+      if(res.precisaForcar){
+        if(confirm('Ha posicao aberta — ela sera ENCERRADA antes da troca. Confirmar?')){
+          fetch('/api/modo', { method:'POST', headers:h,
+            body: JSON.stringify({ real: real, forcar: true }) })
+            .then(function(r){ return r.json(); })
+            .then(function(r2){ if(r2.erro){ alert(r2.erro); } else { location.reload(); } });
+        }
+        return;
+      }
+      if(res.erro){ alert(res.erro); return; }
+      location.reload();
+    });
+}
+function pintarTopo(s){
+  $('mt5Led').className = 'mt5-led' + (s.modoReal ? ' real' : '');
+  $('mt5Modo').textContent = s.modoReal ? 'REAL · DINHEIRO DE VERDADE' : 'MODO SIMULADO';
+  $('btnDemo').classList.toggle('ativo-demo', !s.modoReal);
+  $('btnReal').classList.toggle('ativo-real', !!s.modoReal);
+  $('mt5Ciclos').textContent = s.ciclos;
+  $('mt5Wl').textContent = s.wins + 'W/' + s.losses + 'L';
+  $('mt5Pnl').textContent = sinal(s.realizado) + Number(s.realizado).toFixed(2);
+  var bp = $('btnPower');
+  bp.className = s.botLigado ? 'on' : 'off';
+  bp.textContent = s.botLigado ? 'LIGADO' : 'DESLIGADO';
+  var av = $('aviso');
+  if(s.modoReal){ av.style.display='block'; av.textContent='MODO REAL ATIVO — operando com dinheiro de verdade.'; }
+  else av.style.display='none';
+}
+function pintarResumo(s){
+  $('campoStatus').textContent = s.botLigado ? 'OPERANDO' : 'PAUSADO';
+  $('campoModo').textContent = s.modoReal ? 'REAL' : 'SIMULADO';
+  var cp = $('campoPnl');
+  cp.textContent = sinal(s.realizado) + Number(s.realizado).toFixed(4);
+  cp.className = 'valor ' + cor(s.realizado);
+  $('campoWl').textContent = s.wins + ' / ' + s.losses;
+  $('campoMelhor').textContent = s.melhor ? (s.melhor.par + ' · nota ' + s.melhor.score) : '—';
+  $('campoCiclos').textContent = s.ciclos;
+}
+function pintarFichas(fichas){
+  var html = '';
+  (fichas || []).forEach(function(ia){
+    var st = 'cacando', tx = 'CACANDO';
+    if(ia.pausado){ st = 'pausado'; tx = 'PAUSADA'; }
+    else if(ia.posicao){ st = 'posicionado'; tx = 'POSICIONADA'; }
+    var corpo;
+    if(ia.posicao){
+      corpo = 'MOEDA <b>' + esc(ia.posicao.par) + '</b><br>' +
+              'ENTRADA <b>' + fmt(ia.posicao.entrada) + '</b> → <b>' + fmt(ia.posicao.precoAtual) + '</b><br>' +
+              'FLUTUANDO <b>' + sinal(ia.posicao.varPct) + Number(ia.posicao.varPct).toFixed(2) + '%</b>';
+    } else { corpo = esc(ia.missao); }
+    html += '<div class="ia-card">' +
+      '<div class="ia-head"><span class="ia-nome">' + esc(ia.emoji + ' ' + ia.nome) + '</span>' +
+      '<span class="ia-status ' + st + '">' + tx + '</span></div>' +
+      '<div class="ia-grid">' + corpo + '</div>' +
+      '<div class="ia-grid" style="margin-top:6px">W <b>' + ia.wins + '</b> · L <b>' + ia.losses + '</b> · P&L <b>' + sinal(ia.realizado) + Number(ia.realizado).toFixed(4) + '</b></div>' +
+      '</div>';
+  });
+  $('mt5Cards').innerHTML = html;
+}
+function pintarRadar(lista){
+  var html = '';
+  (lista || []).forEach(function(m){
+    html += '<tr><td>' + esc(m.par) + '</td><td>' + fmt(m.preco) + '</td><td>' + m.score +
+            '</td><td>' + (m.vulcan||0) + '</td><td>' + (m.falcon||0) + '</td><td>' +
+            (m.rsi!=null ? Number(m.rsi).toFixed(0) : '--') + '</td></tr>';
+  });
+  $('corpoRadar').innerHTML = html || '<tr><td colspan="6">varredura em andamento…</td></tr>';
+}
+function atualizar(){
+  fetch('/api/state', { headers: H() }).then(function(r){ return r.ok ? r.json() : null; }).then(function(s){
+    if(!s) return;
+    estado = s;
+    pintarTopo(s);
+    pintarResumo(s);
+    pintarFichas(s.fichas);
+    pintarRadar(s.radar);
+  }).catch(function(){});
+  fetch('/api/trades', { headers: H() }).then(function(r){ return r.ok ? r.json() : []; }).then(function(ts){
+    var html = '';
+    (ts || []).forEach(function(t){
+      var pnl = (t.pnl == null) ? '--' : '<span class="' + cor(t.pnl) + '">' + sinal(t.pnl) + Number(t.pnl).toFixed(4) + '</span>';
+      html += '<tr><td>' + new Date(t.t).toLocaleTimeString('pt-BR') + '</td><td>' + esc(t.nome || '—') +
+              '</td><td>' + t.tipo + '</td><td>' + esc(t.par) + '</td><td>' + fmt(t.preco) +
+              '</td><td>' + esc(t.motivo) + '</td><td>' + pnl + '</td></tr>';
+    });
+    $('corpoHist').innerHTML = html || '<tr><td colspan="7">sem operacoes ainda</td></tr>';
+  }).catch(function(){});
+  fetch('/api/logs', { headers: H() }).then(function(r){ return r.ok ? r.json() : []; }).then(function(ls){
+    var html = '';
+    (ls || []).forEach(function(l){
+      html += '<tr><td>' + new Date(l.t).toLocaleTimeString('pt-BR') + '</td><td>' + esc(l.nivel) + '</td><td>' + esc(l.msg) + '</td></tr>';
+    });
+    $('corpoLogs').innerHTML = html || '<tr><td colspan="3">sem logs</td></tr>';
+  }).catch(function(){});
+}
+(function(){
+  if(TOKEN){
+    fetch('/api/state', { headers: H() }).then(function(r){
+      if(r.ok){
+        $('login').style.display = 'none';
+        $('app').style.display = 'block';
+        atualizar();
+      }
+    }).catch(function(){});
+  }
+})();
+setInterval(function(){ if(TOKEN && $('app').style.display === 'block') atualizar(); }, 5000);
+</script></body></html>`;
+const PAINEL_HTML  = PAINEL_HEAD + PAINEL_CORPO + PAINEL_JSEXT;
+
+// ── SERVIDOR ──
+const server = http.createServer(async (req, res) => {
+  const rota = req.url.split('?')[0];
+  try {
+    if (rota === '/ping' || rota === '/ping/') {
+      if (req.method === 'HEAD') { res.writeHead(200); res.end(); return; }
+      mandarJSON(res, 200, { ok: true, ts: Date.now() }); return;
+    }
+    if (rota === '/' || rota === '/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(PAINEL_HTML); return;
+    }
+    if (!autorizado(req)) { mandarJSON(res, 401, { erro: 'token invalido' }); return; }
+
+    if (rota === '/api/state' && req.method === 'GET') {
+      mandarJSON(res, 200, {
+        botLigado: state.botLigado, chavesOk: state.chavesOk, modoReal: state.modoReal,
+        ciclos: state.ciclos, realizado: state.realizado, wins: state.wins,
+        losses: state.losses, melhor: state.melhor,
+        radar: state.radar.slice(0, 20), fichas: TIME.map(fichaDoTime),
+      }); return;
+    }
+    if (rota === '/api/time' && req.method === 'GET') {
+      mandarJSON(res, 200, TIME.map(fichaDoTime)); return;
+    }
+    if (rota === '/api/trades' && req.method === 'GET') {
+      mandarJSON(res, 200, tradeHistory.slice(0, 60)); return;
+    }
+    if (rota === '/api/logs' && req.method === 'GET') {
+      mandarJSON(res, 200, botLogs.slice(0, 40)); return;
+    }
+    if (rota === '/api/power' && req.method === 'POST') {
+      const body = await lerBody(req);
+      state.botLigado = body.on !== false;
+      if (body.on === true) despausarTime();
+      log('INFO', state.botLigado ? 'Bot LIGADO pelo painel' : 'Bot DESLIGADO pelo painel');
+      mandarJSON(res, 200, { ok: true, botLigado: state.botLigado }); return;
+    }
+    if (rota === '/api/modo' && req.method === 'POST') {
+      const body = await lerBody(req);
+      const temPos = TIME.some(i => i.posicao);
+      if (body.real === true && temPos && body.forcar !== true) {
+        mandarJSON(res, 409, { precisaForcar: true }); return;
+      }
+      if (body.real === true && temPos) {
+        for (const ia of TIME) {
+          if (!ia.posicao) continue;
+          const c = radarCloses.get(ia.posicao.par);
+          const preco = (c && c.length) ? c[c.length - 1] : ia.posicao.entrada;
+          try { await fecharPosicao(ia, preco, 'encerrada na troca de modo'); }
+          catch (e) { log('ERRO', ia.nome + ' ao encerrar: ' + e.message); }
+        }
+      }
+      if (body.real === true && !CHAVES_OK) {
+        mandarJSON(res, 400, { erro: 'Chaves OKX ausentes na Render — cadastre OKX_API_KEY / SECRET / PASSPHRASE no Environment.' });
+        return;
+      }
+      state.modoReal = Boolean(body.real);
+      log('WARN', state.modoReal
+        ? '🔴 MODO REAL ATIVADO pelo painel — dinheiro de verdade'
+        : '🎮 MODO SIMULADO reativado pelo painel');
+      mandarJSON(res, 200, { ok: true, modoReal: state.modoReal }); return;
+    }
+    mandarJSON(res, 404, { erro: 'rota ' + rota });
+  } catch (e) { mandarJSON(res, 500, { erro: e.message }); }
+});
+server.listen(PORT, () => log('INFO', 'Servidor HTTP na porta ' + PORT + ' — painel e API no ar'));
+// ── FIM PARTE 3-A — 3-B/3-C/3-D entram substituindo os 3 ganchos ──
