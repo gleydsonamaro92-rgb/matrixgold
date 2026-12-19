@@ -375,8 +375,6 @@ state.ultimaMsg = 'v3.0 no ar — primeira varredura em andamento…';
 ciclo();
 setInterval(ciclo, CONFIG.CICLO_MS);
 
-// 🏁 FIM DO BLOCO 1/4 — motor v3 completo (Blocos 2, 3 e 4 seguem abaixo, intocados)
-
     // ── DEMO ↔ REAL: a alavanca com trava tripla ──
     if (rota === '/api/modo' && req.method === 'POST') {
       const body = await lerBody(req);
