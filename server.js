@@ -765,3 +765,58 @@ const server = http.createServer(async (req, res) => {
 });
 server.listen(PORT, () => log('INFO', 'Servidor HTTP na porta ' + PORT + ' — painel e API no ar'));
 // ═══ FIM DO server.js · MoneyAI v3.0 "EQUIPE DE IAs" — OBRA COMPLETA 🚀 ═══
+// ═══ MoneyAI v3.0.1 — NOTIFICAÇÕES WhatsApp (CallMeBot) + Telegram ═══
+const ZAP_FONE = process.env.ZAP_FONE || '';  // seu número: 55 + DDD + número, só dígitos
+const ZAP_KEY  = process.env.ZAP_KEY  || '';  // APIKEY que o CallMeBot manda no WhatsApp
+const TG_TOKEN = process.env.TG_TOKEN || '';  // (opcional) token do bot do Telegram
+const TG_CHAT  = process.env.TG_CHAT  || '';  // (opcional) seu ID do Telegram
+const TEM_ZAP  = Boolean(ZAP_FONE && ZAP_KEY);
+const TEM_TG   = Boolean(TG_TOKEN && TG_CHAT);
+
+async function notificar(msg) {
+  if (!TEM_ZAP && !TEM_TG) return;
+  if (TEM_ZAP) {
+    try {
+      const r = await fetch('https://api.callmebot.com/whatsapp.php?phone=' + ZAP_FONE +
+        '&text=' + encodeURIComponent('🤖 MoneyAI · ' + msg) + '&apikey=' + ZAP_KEY);
+      if (!r.ok) log('AVISO', 'WhatsApp respondeu HTTP ' + r.status);
+    } catch (e) { log('AVISO', 'WhatsApp falhou: ' + e.message); }
+  }
+  if (TEM_TG) {
+    try {
+      const r = await fetch('https://api.telegram.org/bot' + TG_TOKEN + '/sendMessage', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: TG_CHAT, text: '🤖 MoneyAI · ' + msg })
+      });
+      if (!r.ok) log('AVISO', 'Telegram respondeu HTTP ' + r.status);
+    } catch (e) { log('AVISO', 'Telegram falhou: ' + e.message); }
+  }
+}
+
+if (!TEM_ZAP && !TEM_TG) {
+  log('INFO', 'Notificações: falta ZAP_FONE/ZAP_KEY (WhatsApp) ou TG_TOKEN/TG_CHAT (Telegram) no Environment');
+} else {
+  log('INFO', 'Notificações ligadas: ' + (TEM_ZAP ? 'WhatsApp ✅ ' : 'WhatsApp — ') +
+               (TEM_TG ? 'Telegram ✅' : 'Telegram —'));
+  notificar('🚀 v3.0.1 no ar — te aviso compras, vendas, pausas e troca de modo 🔔');
+  let zapUltimoT = Date.now(), ultimoBeat = Date.now();
+  setInterval(async () => {
+    try {
+      const agora = Date.now();
+      const novos = botLogs
+        .filter(l => l.t > zapUltimoT && (l.nivel === 'TRADE' || l.nivel === 'WARN'))
+        .slice(0, 5).map(l => l.msg).reverse();
+      if (novos.length) await notificar(novos.join('\n'));
+      if (agora - ultimoBeat >= 12 * 3600 * 1000) {
+        ultimoBeat = agora;
+        const pausadas = TIME.filter(i => i.pausado).map(i => i.nome);
+        await notificar('💓 ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
+          ' · P&L ' + (state.realizado >= 0 ? '+' : '') + state.realizado.toFixed(4) + ' USDT · ' +
+          (state.modoReal ? 'REAL 🔴' : 'SIMULADO') +
+          (state.botLigado ? '' : ' · ⚠️ BOT DESLIGADO') +
+          (pausadas.length ? ' · pausadas: ' + pausadas.join(', ') : ''));
+      }
+      zapUltimoT = agora;
+    } catch (e) { log('AVISO', 'notificador: ' + e.message); }
+  }, 60000);
+}
