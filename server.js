@@ -6,25 +6,25 @@
 'use strict';
 const crypto = require('crypto');
 
-// ---------- CONFIG (ajustável por Environment na Render) ----------
+// ---------- CONFIG (v3.0.2 — calibragem de fábrica) ----------
 const CONFIG = {
   RADAR_PARES:  Number(process.env.RADAR_PARES || 40),
   RSI_PERIOD:   14,
   TRADE_USDT:   Number(process.env.TRADE_USDT  || 1),
   CICLO_MS:     Number(process.env.CICLO_MS     || 180000), // ciclo de 3 min
   LOSS_MAX:     Number(process.env.LOSS_MAX     || 2),
-  // MATRIX 🧮 (pullback na tendência de alta)
-  SCORE_COMPRA: Number(process.env.SCORE_COMPRA || 55),
+  // MATRIX 🧮 v3.0.2 — nota de elite 62 · alvo > corte (assimetria a favor!)
+  SCORE_COMPRA: Number(process.env.SCORE_COMPRA || 62),   // ⬆ era 55
   SCORE_VENDA:  Number(process.env.SCORE_VENDA  || 40),
-  TAKE_PROFIT:  Number(process.env.TAKE_PROFIT || 2),
-  STOP_LOSS:    Number(process.env.STOP_LOSS    || 3),
-  // VULCAN 🔥 (compra pânico esticado no primeiro sinal de vida)
+  TAKE_PROFIT:  Number(process.env.TAKE_PROFIT || 2.5),    // ⬆ era 2
+  STOP_LOSS:    Number(process.env.STOP_LOSS    || 2),     // ⬇ era 3 (o bug!)
+  // VULCAN 🔥 — INTACTO: o único no positivo, ninguém mexe em quem tá pagando a conta
   VULCAN_RSI:    Number(process.env.VULCAN_RSI    || 25),
   VULCAN_COMPRA: Number(process.env.VULCAN_COMPRA || 55),
   VULCAN_TP:     Number(process.env.VULCAN_TP     || 1.5),
   VULCAN_SL:     Number(process.env.VULCAN_SL     || 2),
-  // FALCON 🦅 (caça rampas recém-nascidas: EMA20 cruza pra cima da EMA50)
-  FALCON_COMPRA: Number(process.env.FALCON_COMPRA || 60),
+  // FALCON 🦅 v3.0.2 — só rampa SÉRIA, de ceroulas e gravata
+  FALCON_COMPRA: Number(process.env.FALCON_COMPRA || 70),  // ⬆ era 60
   FALCON_TP:     Number(process.env.FALCON_TP      || 4),
   FALCON_SL:     Number(process.env.FALCON_SL      || 2.5),
 };
