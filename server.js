@@ -252,7 +252,7 @@ const TIME = [
     missao: 'Caço rampas recém-nascidas: EMA20 acabou de cruzar pra cima da EMA50.',
     metrica: 'falcon', compra: CONFIG.FALCON_COMPRA, venda: 30, // perdeu força
     take: CONFIG.FALCON_TP, stop: CONFIG.FALCON_SL,
-    usdt: Number(process.env.FALCON_USDT || CONFIG.TRADE_USDT),
+    usdt: Number(process.env.FALCON_USDT || 0.5),  // meio stake: prova de valor antes do cheio
   },
 ].map(ia => ({ ...ia, posicao: null, realizado: 0, wins: 0, losses: 0,
                lossesSeguidos: 0, pausado: false }));
