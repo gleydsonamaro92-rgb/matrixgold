@@ -14,17 +14,17 @@ const CONFIG = {
   CICLO_MS:     Number(process.env.CICLO_MS     || 180000), // ciclo de 3 min
   LOSS_MAX:     Number(process.env.LOSS_MAX     || 2),
   // MATRIX 🧮 v3.0.2 — nota de elite 62 · alvo > corte (assimetria a favor!)
-  SCORE_COMPRA: Number(process.env.SCORE_COMPRA || 62),   // ⬆ era 55
-  SCORE_VENDA:  Number(process.env.SCORE_VENDA  || 40),
+  SCORE_COMPRA: Number(process.env.SCORE_COMPRA || 9),   // ⬆ era 55
+  SCORE_VENDA:  Number(process.env.SCORE_VENDA  || 21),
   TAKE_PROFIT:  Number(process.env.TAKE_PROFIT || 2.5),    // ⬆ era 2
   STOP_LOSS:    Number(process.env.STOP_LOSS    || 2),     // ⬇ era 3 (o bug!)
   // VULCAN 🔥 — INTACTO: o único no positivo, ninguém mexe em quem tá pagando a conta
-  VULCAN_RSI:    Number(process.env.VULCAN_RSI    || 25),
-  VULCAN_COMPRA: Number(process.env.VULCAN_COMPRA || 55),
+  VULCAN_RSI:    Number(process.env.VULCAN_RSI    || 14),
+  VULCAN_COMPRA: Number(process.env.VULCAN_COMPRA || 9),
   VULCAN_TP:     Number(process.env.VULCAN_TP     || 1.5),
   VULCAN_SL:     Number(process.env.VULCAN_SL     || 2),
   // FALCON 🦅 v3.0.2 — só rampa SÉRIA, de ceroulas e gravata
-  FALCON_COMPRA: Number(process.env.FALCON_COMPRA || 70),  // ⬆ era 60
+  FALCON_COMPRA: Number(process.env.FALCON_COMPRA || 75),  // ⬆ era 60
   FALCON_TP:     Number(process.env.FALCON_TP      || 4),
   FALCON_SL:     Number(process.env.FALCON_SL      || 2.5),
 };
