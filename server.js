@@ -24,7 +24,7 @@ const CONFIG = {
   VULCAN_TP:     Number(process.env.VULCAN_TP     || 1.5),
   VULCAN_SL:     Number(process.env.VULCAN_SL     || 2),
   // FALCON 🦅 v3.0.2 — só rampa SÉRIA, de ceroulas e gravata
-  FALCON_COMPRA: Number(process.env.FALCON_COMPRA || 75),  // ⬆ era 60
+  FALCON_COMPRA: Number(process.env.FALCON_COMPRA || 9),  // ⬆ era 60
   FALCON_TP:     Number(process.env.FALCON_TP      || 4),
   FALCON_SL:     Number(process.env.FALCON_SL      || 2.5),
 };
