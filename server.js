@@ -136,20 +136,19 @@ function calcularScoreVulcan(closes) {
 // ---------- MENTE 3: FALCON 🦅 (caçador de rampas) ----------
 function calcularScoreFalcon(closes) {
   if (!Array.isArray(closes) || closes.length < 60) return 0;
-  const e20 = serieEMA(closes, 20);
-  const e50 = serieEMA(closes, 50);
-  const n = closes.length;
+  const e9 = serieEMA(closes, 9);
+  const e21 = serieEMA(closes, 21);  const n = closes.length;
   let cruzou = false;
   for (let i = n - 6; i < n; i++) {                          // cruzou nos últimos ~1h30?
-    if (i > 0 && e20[i - 1] != null && e50[i - 1] != null &&
-        e20[i - 1] <= e50[i - 1] && e20[i] > e50[i]) cruzou = true;
+    if (i > 0 && e9[i - 1] != null && e21[i - 1] != null &&
+        e9[i - 1] <= e21[i - 1] && e9[i] > e21[i]) cruzou = true;
   }
   if (!cruzou) return 0;
   let pts = 50;
-  const tend = ((e20[n - 1] - e50[n - 1]) / e50[n - 1]) * 100;
-  pts += Math.min(30, tend * 20);
+  const tend = ((e9[n - 1] - e21[n - 1]) / e21[n - 1]) * 100;
+  pts += Math.min(30, tend * 9);
   const rsi = calcularRSI(closes);
-  if (rsi != null && rsi < 65) pts += 15;                    // força sem exagero
+  if (rsi != null && rsi < 14) pts += 50;                    // força sem exagero
   return Math.round(Math.min(100, pts));
 }
 function metricasDe(closes) {
@@ -249,7 +248,7 @@ const TIME = [
   },
   {
     nome: 'FALCON', emoji: '🦅',
-    missao: 'Caço rampas recém-nascidas: EMA20 acabou de cruzar pra cima da EMA50.',
+    missao: 'Caço rampas recém-nascidas: EMA9 acabou de cruzar pra cima da EMA21.',
     metrica: 'falcon', compra: CONFIG.FALCON_COMPRA, venda: 30, // perdeu força
     take: CONFIG.FALCON_TP, stop: CONFIG.FALCON_SL,
     usdt: Number(process.env.FALCON_USDT || 0.5),  // meio stake: prova de valor antes do cheio
