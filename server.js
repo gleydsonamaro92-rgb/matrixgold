@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v3.0.4 "EQUIPE DE IAs" — server.js
+//  MoneyAI v3.0.5 "EQUIPE DE IAs" — server.js
+//  v3.0.5: mesa pixel-art animada no painel (cards + escritorio das IAs).
 //  v3.0.4: PORTEIRO pre-compra (volume minimo, spread maximo e veto em
 //  tempestade do BTC) pra MATRIX/FALCON; VULCAN isento, como sempre.
 //  v3.0.3 (correcoes): cooldown pos-stop · saida FALCON por tendencia (nao
@@ -321,6 +322,7 @@ const TIME = [
 // recomprara a mesma moeda no mesmo ciclo do stop (caso PONS: -2,32% e
 // -2,01% na mesma queda). O VULCAN e isento: comprar panico e a missao dele.
 const cooldownPares = new Map(); // par -> timestamp em que libera
+const porteiroStats = { vetos: 0, ultimoVeto: null, btc1h: null }; // v3.0.5: pro painel
 function parEmCooldown(par) {
   const ate = cooldownPares.get(par);
   if (!ate) return false;
@@ -490,6 +492,7 @@ async function ciclo() {
     // 2ª PASSADA — IAs livres caçam novas entradas (exclusão mútua de moedas)
     const ocupadas = new Set(TIME.filter(i => i.posicao).map(i => i.posicao.par));
     const regimeBTC = await regimeDoBTC(); // v3.0.4: clima pro porteiro
+    porteiroStats.btc1h = regimeBTC ? regimeBTC.variacao1h : null;
     for (const ia of TIME) {
       if (ia.posicao || ia.pausado) continue;
       const candidatos = achados
@@ -502,6 +505,9 @@ async function ciclo() {
         if (alvo[ia.metrica] < ia.compra) break; // lista ordenada: acabou
         const veredito = porteiro(ia, alvo, regimeBTC);
         if (!veredito.ok) {
+          porteiroStats.vetos++;
+          porteiroStats.ultimoVeto = { t: Date.now(), ia: ia.nome,
+                                       par: alvo.par, motivo: veredito.motivo };
           log('INFO', '🚪 PORTEIRO vetou ' + ia.nome + ' em ' + alvo.par +
               ' (nota ' + alvo[ia.metrica] + '): ' + veredito.motivo);
           continue;
@@ -592,6 +598,7 @@ function fichaDoTime(ia) {
   }
   return { nome: ia.nome, emoji: ia.emoji, missao: ia.missao, pausado: ia.pausado,
            posicao: pos, wins: ia.wins, losses: ia.losses,
+           lossesSeguidos: ia.lossesSeguidos, usdt: ia.usdt,
            realizado: Number(ia.realizado.toFixed(6)) };
 }
 
@@ -653,6 +660,37 @@ body{background:#0d0f13;color:#d6dce5;font-family:'Consolas','Courier New',monos
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-thumb{background:#2a2f3a;border-radius:5px}
 ::-webkit-scrollbar-track{background:#0d0f13}
+
+/* v3.0.5 — mesa pixel-art das IAs */
+#mesa{background:linear-gradient(#141830 0 46%,#1b1e33 46% 47%,#232038 47% 100%);border:1px solid #3a3f4b;border-radius:6px;padding:12px;margin-bottom:12px;overflow:hidden}
+#mesaTopo{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+#mesaTitulo{font-weight:800;letter-spacing:2px;color:#f7b32b;font-size:12px}
+#mesaClima{font-size:11px;color:#8b93a3}
+#graficoCaixa{background:#0b0e1a;border:2px solid #2e7fd6;border-radius:4px;padding:6px 8px;margin:0 auto 12px;max-width:560px;box-shadow:0 0 14px rgba(46,127,214,.35)}
+#graficoRotulo{font-size:10px;letter-spacing:1px;color:#7db8ff;margin-bottom:2px}
+#graficoMesa{width:100%;height:64px;display:block}
+.mesa-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+.posto{text-align:center;position:relative;padding-top:16px}
+.bolha{display:inline-block;background:#0d0f13;border:1px solid #3a3f4b;border-radius:8px;padding:2px 8px;font-size:10px;letter-spacing:1px;color:#9aa2b1;min-height:16px;max-width:96%}
+.posto.posicionada .bolha{border-color:#39b54a;color:#57d979}
+.posto.pausada .bolha{border-color:#f7b32b;color:#f7b32b}
+.posto.vetou .bolha{border-color:#d63a3a;color:#f07a7a}
+.monitores{display:flex;justify-content:center;gap:4px;margin:8px 0 2px}
+.monitor{width:44px;height:30px;background:#0b0e1a;border:2px solid #3a3f4b;border-radius:3px;position:relative;overflow:hidden}
+.monitor::after{content:'';position:absolute;left:3px;right:3px;top:14px;height:2px;background:#39b54a;box-shadow:0 -5px 0 -1px #2e7fd6,0 5px 0 -1px #f7b32b;opacity:.75;animation:tela 3s infinite}
+@keyframes tela{50%{opacity:.35}}
+.tampo{height:8px;background:#3a2f28;border-radius:2px;margin:0 12px;box-shadow:0 3px 0 #241c17}
+.bicho{width:46px;height:40px;margin:6px auto 0;border-radius:12px 12px 8px 8px;position:relative;animation:bob 2.6s ease-in-out infinite;image-rendering:pixelated}
+.bicho::before{content:'';position:absolute;left:9px;top:13px;width:7px;height:9px;background:#0d0f13;border-radius:2px;box-shadow:21px 0 0 #0d0f13}
+.bicho::after{content:'';position:absolute;left:17px;top:27px;width:12px;height:3px;background:#0d0f13;border-radius:2px;opacity:.65}
+@keyframes bob{50%{transform:translateY(-3px)}}
+.posto.pausada .bicho{animation:none;filter:grayscale(.7) brightness(.75)}
+.bicho-matrix{background:#8fd0ff}.bicho-vulcan{background:#ff9d6b}.bicho-falcon{background:#ffe08a}.bicho-porteiro{background:#b8f0c0}
+.chapeu{position:absolute;top:-9px;left:50%;transform:translateX(-50%);font-size:15px}
+.placa{margin-top:6px;font-weight:800;letter-spacing:2px;font-size:11px}
+.placa-matrix{color:#8fd0ff}.placa-vulcan{color:#ff9d6b}.placa-falcon{color:#ffe08a}.placa-porteiro{color:#b8f0c0}
+.cadeira{width:30px;height:6px;background:#16181d;border-radius:3px;margin:3px auto 0}
+#mesaRodape{text-align:center;font-size:10px;letter-spacing:2px;color:#57d979;margin-top:12px}
 </style></head>`;
 // ─── FIM DA ENTREGA 4 de 6 · A ENTREGA 5 (HTML do painel) cola IMEDIATAMENTE abaixo ───
 // ═══ MoneyAI v3.0 — ENTREGA 5 de 6 — PAINEL: HTML (Parte 3-C) ═══
@@ -679,6 +717,45 @@ const PAINEL_CORPO = `<body>
     <button id="btnPower" class="on" style="margin-left:auto" onclick="power()">—</button>
   </div>
   <div class="mt5-cards" id="mt5Cards"></div>
+  <div id="mesa">
+    <div id="mesaTopo"><span id="mesaTitulo">🖥️ MESA AO VIVO</span><span id="mesaClima">clima do BTC: —</span></div>
+    <div id="graficoCaixa"><div id="graficoRotulo">MELHOR OPORTUNIDADE</div><canvas id="graficoMesa" width="560" height="64"></canvas></div>
+    <div class="mesa-grid">
+    <div class="posto" id="posto-MATRIX">
+      <span class="bolha" id="bolha-MATRIX">…</span>
+      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
+      <div class="tampo"></div>
+      <div class="bicho bicho-matrix"><span class="chapeu">🧮</span></div>
+      <div class="cadeira"></div>
+      <div class="placa placa-matrix">MATRIX</div>
+    </div>
+    <div class="posto" id="posto-VULCAN">
+      <span class="bolha" id="bolha-VULCAN">…</span>
+      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
+      <div class="tampo"></div>
+      <div class="bicho bicho-vulcan"><span class="chapeu">🔥</span></div>
+      <div class="cadeira"></div>
+      <div class="placa placa-vulcan">VULCAN</div>
+    </div>
+    <div class="posto" id="posto-FALCON">
+      <span class="bolha" id="bolha-FALCON">…</span>
+      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
+      <div class="tampo"></div>
+      <div class="bicho bicho-falcon"><span class="chapeu">🦅</span></div>
+      <div class="cadeira"></div>
+      <div class="placa placa-falcon">FALCON</div>
+    </div>
+    <div class="posto" id="posto-PORTEIRO">
+      <span class="bolha" id="bolha-PORTEIRO">…</span>
+      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
+      <div class="tampo"></div>
+      <div class="bicho bicho-porteiro"><span class="chapeu">🚪</span></div>
+      <div class="cadeira"></div>
+      <div class="placa placa-porteiro">PORTEIRO</div>
+    </div>
+    </div>
+    <div id="mesaRodape">DESK AO VIVO · SIMULADO</div>
+  </div>
   <div id="aviso"></div>
   <div class="abas">
     <button class="aba ativa" id="abaResumo" onclick="mostrarAba('Resumo')">RESUMO</button>
@@ -794,7 +871,7 @@ function pintarResumo(s){
   $('campoMelhor').textContent = s.melhor ? (s.melhor.par + ' · nota ' + s.melhor.score) : '—';
   $('campoCiclos').textContent = s.ciclos;
 }
-function pintarFichas(fichas){
+function pintarFichas(fichas, porteiro){
   var html = '';
   (fichas || []).forEach(function(ia){
     var st = 'cacando', tx = 'CACANDO';
@@ -813,7 +890,55 @@ function pintarFichas(fichas){
       '<div class="ia-grid" style="margin-top:6px">W <b>' + ia.wins + '</b> · L <b>' + ia.losses + '</b> · P&L <b>' + sinal(ia.realizado) + Number(ia.realizado).toFixed(4) + '</b></div>' +
       '</div>';
   });
+  var pv = porteiro || {};
+  var ultimo = pv.ultimoVeto ? ('Último veto: ' + esc(pv.ultimoVeto.par) + ' — ' + esc(pv.ultimoVeto.motivo)) : 'Nenhum veto ainda';
+  html += '<div class="ia-card">' +
+    '<div class="ia-head"><span class="ia-nome">🚪 PORTEIRO</span>' +
+    '<span class="ia-status cacando">VIGIANDO</span></div>' +
+    '<div class="ia-grid">BTC 1h <b>' + (pv.btc1h == null ? '—' : sinal(pv.btc1h) + Number(pv.btc1h).toFixed(2) + '%') + '</b><br>' +
+    'Vetos <b>' + (pv.vetos || 0) + '</b><br>' + ultimo + '</div></div>';
   $('mt5Cards').innerHTML = html;
+}
+function pintarMesa(s){
+  (s.fichas || []).forEach(function(ia){
+    var posto = $('posto-' + ia.nome), bolha = $('bolha-' + ia.nome);
+    if(!posto || !bolha) return;
+    posto.className = 'posto' + (ia.pausado ? ' pausada' : ia.posicao ? ' posicionada' : '');
+    bolha.textContent = ia.pausado ? 'PAUSADA 💤'
+      : ia.posicao ? (ia.posicao.par + ' ' + sinal(ia.posicao.varPct) + Number(ia.posicao.varPct).toFixed(2) + '%')
+      : 'CAÇANDO 👀';
+  });
+  var pv = s.porteiro || {};
+  var pp = $('posto-PORTEIRO'), pb = $('bolha-PORTEIRO');
+  if(pp && pb){
+    var vetoRecente = pv.ultimoVeto && (Date.now() - pv.ultimoVeto.t < 600000);
+    pp.className = 'posto' + (vetoRecente ? ' vetou' : '');
+    pb.textContent = vetoRecente ? ('VETOU ' + pv.ultimoVeto.par + ' 🚫') : 'DE OLHO 🚪';
+  }
+  $('mesaClima').textContent = 'clima do BTC (1h): ' +
+    (pv.btc1h == null ? '—' : sinal(pv.btc1h) + Number(pv.btc1h).toFixed(2) + '%');
+  $('mesaRodape').textContent = 'DESK AO VIVO · ' + (s.modoReal ? 'REAL 🔴' : 'SIMULADO') +
+    ' · CICLO ' + s.ciclos;
+  $('graficoRotulo').textContent = s.melhor
+    ? ('MELHOR: ' + s.melhor.par + ' · NOTA ' + s.melhor.score + ' · ' + fmt(s.melhor.preco))
+    : 'MELHOR OPORTUNIDADE';
+  var cv = $('graficoMesa'), serie = s.serie || [];
+  if(cv && serie.length > 1){
+    var ctx = cv.getContext('2d');
+    var ps = serie.map(function(x){ return x.p; });
+    var min = Math.min.apply(null, ps), max = Math.max.apply(null, ps);
+    var amp = (max - min) || 1;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.beginPath();
+    ps.forEach(function(p, i){
+      var x = i / (ps.length - 1) * (cv.width - 8) + 4;
+      var y = cv.height - 6 - (p - min) / amp * (cv.height - 12);
+      if(i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = ps[ps.length - 1] >= ps[0] ? '#57d979' : '#f07a7a';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
 }
 function pintarRadar(lista){
   var html = '';
@@ -830,7 +955,8 @@ function atualizar(){
     estado = s;
     pintarTopo(s);
     pintarResumo(s);
-    pintarFichas(s.fichas);
+    pintarFichas(s.fichas, s.porteiro);
+    pintarMesa(s);
     pintarRadar(s.radar);
   }).catch(function(){});
   fetch('/api/trades', { headers: H() }).then(function(r){ return r.ok ? r.json() : []; }).then(function(ts){
@@ -890,6 +1016,7 @@ const server = http.createServer(async (req, res) => {
         ciclos: state.ciclos, realizado: state.realizado, wins: state.wins,
         losses: state.losses, melhor: state.melhor,
         radar: state.radar.slice(0, 20), fichas: TIME.map(fichaDoTime),
+        porteiro: porteiroStats, serie: state.Serie.slice(-60),
       }); return;
     }
     if (rota === '/api/time' && req.method === 'GET') {
