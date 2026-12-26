@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v3.0.3 "EQUIPE DE IAs" — server.js
+//  MoneyAI v3.0.4 "EQUIPE DE IAs" — server.js
+//  v3.0.4: PORTEIRO pre-compra (volume minimo, spread maximo e veto em
+//  tempestade do BTC) pra MATRIX/FALCON; VULCAN isento, como sempre.
 //  v3.0.3 (correcoes): cooldown pos-stop · saida FALCON por tendencia (nao
 //  pelo cruzamento) com confirmacao · vigia rapido de TP/SL a cada 15s ·
 //  P&L liquido de taxa estimada · token do painel sem valor padrao
@@ -22,6 +24,13 @@ const CONFIG = {
   TAXA_PCT:          Number(process.env.TAXA_PCT          || 0.1),   // taxa estimada por lado (%) no P&L
   SAIDA_CONFIRMACOES: Number(process.env.SAIDA_CONFIRMACOES || 2),    // ciclos seguidos p/ sair por nota
   SAIDA_LUCRO_MIN:    Number(process.env.SAIDA_LUCRO_MIN    || 0.4), // %: acima disso, sai por nota sem esperar
+  // v3.0.4 — PORTEIRO: qualidade minima pra uma compra ser autorizada.
+  // Calibrado com dados reais da OKX em 2026-12-26: no top 40 por volume,
+  // o menor volume 24h era ~1,1M USDT e o spread mediano era 0,023%
+  // (mas 5 pares passavam de 0,10% — spread assim come o take profit).
+  PORTEIRO_VOLUME_MIN: Number(process.env.PORTEIRO_VOLUME_MIN || 750000), // USDT negociados em 24h
+  PORTEIRO_SPREAD_MAX: Number(process.env.PORTEIRO_SPREAD_MAX || 0.10),   // % entre bid e ask
+  PORTEIRO_BTC_QUEDA_1H: Number(process.env.PORTEIRO_BTC_QUEDA_1H || 1.5), // % de queda do BTC em 1h = tempestade
   // MATRIX 🧮 v3.0.2 — nota de elite 62 · alvo > corte (assimetria a favor!)
   SCORE_COMPRA: Number(process.env.SCORE_COMPRA || 35),  // v3.0.3: era 9 (filtro nao filtrava nada)
   SCORE_VENDA:  Number(process.env.SCORE_VENDA  || 21),
@@ -262,8 +271,12 @@ async function varrerRadar() {
       const closes = await fetchCloses(t.instId);
       radarCloses.set(t.instId, closes);
       const m = metricasDe(closes);
+      const bid = Number(t.bidPx), ask = Number(t.askPx);
       achados.push({ par: t.instId, preco: closes[closes.length - 1],
-                     rsi: calcularRSI(closes), ...m });
+                     rsi: calcularRSI(closes), ...m,
+                     volume24h: Number(t.volCcy24h) || 0,
+                     spreadPct: (bid > 0 && ask > 0)
+                       ? ((ask - bid) / ((ask + bid) / 2)) * 100 : null });
       await new Promise(r => setTimeout(r, 120));
     } catch (e) { /* moeda sem dados: pula */ }
   }
@@ -313,6 +326,40 @@ function parEmCooldown(par) {
   if (!ate) return false;
   if (Date.now() >= ate) { cooldownPares.delete(par); return false; }
   return true;
+}
+
+// v3.0.4 — 🚪 PORTEIRO: nenhuma compra da MATRIX/FALCON passa sem ele.
+// As mentes escolhem O QUE comprar; o porteiro confere SE o ambiente
+// permite: liquidez (volume 24h), custo de entrada (spread) e clima do
+// mercado (BTC despencando arrasta todas as altcoins juntas — comprar
+// pullback no meio da tempestade e pegar a faca caindo). O VULCAN e
+// isento: comprar panico e a missao dele, tempestade e o habitat dele.
+function porteiro(ia, alvo, regimeBTC) {
+  if (ia.nome === 'VULCAN') return { ok: true };
+  if (alvo.volume24h < CONFIG.PORTEIRO_VOLUME_MIN) {
+    return { ok: false, motivo: 'volume 24h de ' + Math.round(alvo.volume24h) +
+             ' USDT abaixo do minimo de ' + CONFIG.PORTEIRO_VOLUME_MIN };
+  }
+  if (alvo.spreadPct != null && alvo.spreadPct > CONFIG.PORTEIRO_SPREAD_MAX) {
+    return { ok: false, motivo: 'spread de ' + alvo.spreadPct.toFixed(3) +
+             '% acima do maximo de ' + CONFIG.PORTEIRO_SPREAD_MAX + '%' };
+  }
+  if (regimeBTC && regimeBTC.variacao1h <= -CONFIG.PORTEIRO_BTC_QUEDA_1H) {
+    return { ok: false, motivo: 'tempestade: BTC caiu ' +
+             Math.abs(regimeBTC.variacao1h).toFixed(2) + '% na ultima hora' };
+  }
+  return { ok: true };
+}
+// Clima do mercado: variacao do BTC na ultima hora (4 velas de 15m).
+// Se a OKX falhar, devolve null e o porteiro nao veta por clima
+// (volume e spread continuam valendo).
+async function regimeDoBTC() {
+  try {
+    const closes = radarCloses.get('BTC-USDT') || await fetchCloses('BTC-USDT');
+    if (!closes || closes.length < 5) return null;
+    const n = closes.length;
+    return { variacao1h: ((closes[n - 1] - closes[n - 5]) / closes[n - 5]) * 100 };
+  } catch (e) { return null; }
 }
 
 // ---------- Agrega a ficha do time pro painel ----------
@@ -442,15 +489,26 @@ async function ciclo() {
 
     // 2ª PASSADA — IAs livres caçam novas entradas (exclusão mútua de moedas)
     const ocupadas = new Set(TIME.filter(i => i.posicao).map(i => i.posicao.par));
+    const regimeBTC = await regimeDoBTC(); // v3.0.4: clima pro porteiro
     for (const ia of TIME) {
       if (ia.posicao || ia.pausado) continue;
-      const alvo = achados
+      const candidatos = achados
         .filter(a => !ocupadas.has(a.par) &&
                      (ia.nome === 'VULCAN' || !parEmCooldown(a.par))) // v3.0.3
-        .sort((a, b) => b[ia.metrica] - a[ia.metrica])[0];
-      if (alvo && alvo[ia.metrica] >= ia.compra) {
+        .sort((a, b) => b[ia.metrica] - a[ia.metrica]);
+      // v3.0.4: desce a lista ate achar um candidato que a mente queira
+      // E o porteiro autorize; veto em candidato forte fica registrado.
+      for (const alvo of candidatos) {
+        if (alvo[ia.metrica] < ia.compra) break; // lista ordenada: acabou
+        const veredito = porteiro(ia, alvo, regimeBTC);
+        if (!veredito.ok) {
+          log('INFO', '🚪 PORTEIRO vetou ' + ia.nome + ' em ' + alvo.par +
+              ' (nota ' + alvo[ia.metrica] + '): ' + veredito.motivo);
+          continue;
+        }
         try { await abrirPosicao(ia, alvo); ocupadas.add(alvo.par); }
         catch (e) { log('ERRO', ia.nome + ' falhou ao comprar: ' + e.message); }
+        break;
       }
     }
     sincronizar();
