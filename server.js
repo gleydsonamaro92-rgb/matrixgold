@@ -1,5 +1,8 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v3.0 "EQUIPE DE IAs" — server.js
+//  MoneyAI v3.0.3 "EQUIPE DE IAs" — server.js
+//  v3.0.3 (correcoes): cooldown pos-stop · saida FALCON por tendencia (nao
+//  pelo cruzamento) com confirmacao · vigia rapido de TP/SL a cada 15s ·
+//  P&L liquido de taxa estimada · token do painel sem valor padrao
 //  ENTREGA 1 de 6 — MOTOR A: config, indicadores, 3 mentes, radar
 //  🧮 MATRIX · 🔥 VULCAN · 🦅 FALCON — 1 radar, 3 mentes
 // ═══════════════════════════════════════════════════════════
@@ -13,8 +16,14 @@ const CONFIG = {
   TRADE_USDT:   Number(process.env.TRADE_USDT  || 1),
   CICLO_MS:     Number(process.env.CICLO_MS     || 180000), // ciclo de 3 min
   LOSS_MAX:     Number(process.env.LOSS_MAX     || 2),
+  // v3.0.3 — protecoes novas (todas ajustaveis pelo Environment da Render)
+  COOLDOWN_STOP_MIN: Number(process.env.COOLDOWN_STOP_MIN || 240), // par bloqueado 4h apos um corte
+  VIGIA_MS:          Number(process.env.VIGIA_MS          || 15000), // checa TP/SL das posicoes a cada 15s
+  TAXA_PCT:          Number(process.env.TAXA_PCT          || 0.1),   // taxa estimada por lado (%) no P&L
+  SAIDA_CONFIRMACOES: Number(process.env.SAIDA_CONFIRMACOES || 2),    // ciclos seguidos p/ sair por nota
+  SAIDA_LUCRO_MIN:    Number(process.env.SAIDA_LUCRO_MIN    || 0.4), // %: acima disso, sai por nota sem esperar
   // MATRIX 🧮 v3.0.2 — nota de elite 62 · alvo > corte (assimetria a favor!)
-  SCORE_COMPRA: Number(process.env.SCORE_COMPRA || 9),   // ⬆ era 55
+  SCORE_COMPRA: Number(process.env.SCORE_COMPRA || 35),  // v3.0.3: era 9 (filtro nao filtrava nada)
   SCORE_VENDA:  Number(process.env.SCORE_VENDA  || 21),
   TAKE_PROFIT:  Number(process.env.TAKE_PROFIT || 2.5),    // ⬆ era 2
   STOP_LOSS:    Number(process.env.STOP_LOSS    || 2),     // ⬇ era 3 (o bug!)
@@ -24,7 +33,7 @@ const CONFIG = {
   VULCAN_TP:     Number(process.env.VULCAN_TP     || 1.5),
   VULCAN_SL:     Number(process.env.VULCAN_SL     || 2),
   // FALCON 🦅 v3.0.2 — só rampa SÉRIA, de ceroulas e gravata
-  FALCON_COMPRA: Number(process.env.FALCON_COMPRA || 9),  // ⬆ era 60
+  FALCON_COMPRA: Number(process.env.FALCON_COMPRA || 50), // v3.0.3: cruzamento vale 50; 9 nao filtrava
   FALCON_TP:     Number(process.env.FALCON_TP      || 2.5),
   FALCON_SL:     Number(process.env.FALCON_SL      || 2),
 };
@@ -112,6 +121,13 @@ function calcularScore(closes) {
     else if (rsi < 45) pts += 20;
     else if (rsi < 55) pts += 10;
   }
+  // v3.0.3 — PORTAO DE TENDENCIA: a missao da MATRIX e "pullback em
+  // tendencia de ALTA", mas sem este portao uma moeda em queda livre
+  // somava desconto (30) + RSI no chao (30) = nota 60 e ela comprava a
+  // faca caindo (foi assim nos stops repetidos de PONS/CORE). Sem
+  // tendencia de alta (EMA20 <= EMA50), a nota fica limitada a 20 —
+  // abaixo do corte de compra, entao nao entra.
+  if (tendenciaPct <= 0) pts = Math.min(pts, 20);
   return Math.round(Math.min(100, pts));
 }
 
@@ -148,8 +164,30 @@ function calcularScoreFalcon(closes) {
   const tend = ((e9[n - 1] - e21[n - 1]) / e21[n - 1]) * 100;
   pts += Math.min(30, tend * 9);
   const rsi = calcularRSI(closes);
-  if (rsi != null && rsi < 14) pts += 50;                    // força sem exagero
-  return Math.round(Math.min(100, pts));
+  // v3.0.3: era "rsi < 14 soma 50" — apos cruzamento pra cima o RSI quase
+  // nunca esta abaixo de 14, entao esse bonus nunca disparava (codigo morto).
+  if (rsi != null && rsi >= 50 && rsi <= 70) pts += 20;      // força sem exagero
+  else if (rsi != null && rsi > 75) pts -= 20;               // rampa esticada demais
+  return Math.round(Math.max(0, Math.min(100, pts)));
+}
+// v3.0.3 — NOTA DE PERMANENCIA do FALCON (saida != entrada):
+// a nota de entrada mede um EVENTO (cruzou nas ultimas 6 velas); 7 velas
+// depois ela volta a 0 mesmo com a tendencia intacta — era isso que fazia
+// o FALCON vender por troco ("nota caiu pra 0"). Pra decidir SAIR, o que
+// importa e se a tendencia continua: EMA9 acima da EMA21 = fica.
+function notaPermanenciaFalcon(closes) {
+  if (!Array.isArray(closes) || closes.length < 60) return 0;
+  const e9 = serieEMA(closes, 9);
+  const e21 = serieEMA(closes, 21);
+  const n = closes.length;
+  if (e9[n - 1] == null || e21[n - 1] == null || e9[n - 1] <= e21[n - 1]) return 0;
+  const tend = ((e9[n - 1] - e21[n - 1]) / e21[n - 1]) * 100;
+  return Math.round(Math.min(100, 50 + Math.min(30, tend * 9)));
+}
+// Nota usada pra decidir saida de cada IA (VULCAN e MATRIX: a propria nota)
+function notaDeSaida(ia, closes) {
+  if (ia.nome === 'FALCON') return notaPermanenciaFalcon(closes);
+  return metricasDe(closes)[ia.metrica];
 }
 function metricasDe(closes) {
   return { score: calcularScore(closes),
@@ -175,6 +213,14 @@ async function fetchCloses(par, bar = '15m', limit = 100) {
     throw new Error('OKX ' + (json.msg || json.code || 'sem dados'));
   }
   return json.data.map(c => Number(c[4])).reverse();
+}
+async function buscarPrecoAtual(par) {
+  const res = await fetch(OKX.BASE + '/api/v5/market/ticker?instId=' + par);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const json = await res.json();
+  const last = json && json.data && json.data[0] && Number(json.data[0].last);
+  if (!last) throw new Error('ticker sem preco: ' + par);
+  return last;
 }
 async function okxRequest(method, path, body = '') {
   const ts = new Date().toISOString();
@@ -256,6 +302,19 @@ const TIME = [
 ].map(ia => ({ ...ia, posicao: null, realizado: 0, wins: 0, losses: 0,
                lossesSeguidos: 0, pausado: false }));
 
+// v3.0.3 — COOLDOWN POS-STOP: par que tomou corte fica bloqueado por
+// COOLDOWN_STOP_MIN minutos pras IAs de tendencia (MATRIX/FALCON). Sem
+// isso, o score continuava alto justamente porque a moeda caiu, e o bot
+// recomprara a mesma moeda no mesmo ciclo do stop (caso PONS: -2,32% e
+// -2,01% na mesma queda). O VULCAN e isento: comprar panico e a missao dele.
+const cooldownPares = new Map(); // par -> timestamp em que libera
+function parEmCooldown(par) {
+  const ate = cooldownPares.get(par);
+  if (!ate) return false;
+  if (Date.now() >= ate) { cooldownPares.delete(par); return false; }
+  return true;
+}
+
 // ---------- Agrega a ficha do time pro painel ----------
 function sincronizar() {
   const ativos = TIME.filter(i => i.posicao);
@@ -291,13 +350,19 @@ async function abrirPosicao(ia, alvo) {
       alvo.preco + ' — nota ' + alvo[ia.metrica] + '/100' +
       (state.modoReal ? ' · REAL 🔴' : ''));
 }
-async function fecharPosicao(ia, preco, razao) {
+async function fecharPosicao(ia, preco, razao, tipoSaida) {
   const p = ia.posicao;
-  const pnl = (preco - p.entrada) * p.qtd;
+  if (!p || ia.fechando) return; // vigia e ciclo podem tentar juntos: so um fecha
+  ia.fechando = true;
+  try {
+  // v3.0.3: P&L LIQUIDO da taxa estimada (compra + venda). Sem isso o
+  // simulado mostrava lucro que a taxa comeria no real.
+  const taxa = (p.entrada + preco) * p.qtd * (CONFIG.TAXA_PCT / 100);
+  const pnl = (preco - p.entrada) * p.qtd - taxa;
   if (state.modoReal) await enviarOrdemOKX(p.par, 'sell', p.qtd);
-  const ganhou = pnl >= 0;
+  const ganhou = pnl > 0; // v3.0.3: empate nao conta como win
   if (ganhou) { ia.wins++; ia.lossesSeguidos = 0; }
-  else {
+  else if (pnl < 0) {
     ia.losses++; ia.lossesSeguidos++;
     if (ia.lossesSeguidos >= CONFIG.LOSS_MAX) {
       ia.pausado = true;
@@ -309,11 +374,21 @@ async function fecharPosicao(ia, preco, razao) {
   log('TRADE', ia.emoji + ' ' + ia.nome + (ganhou ? ' ✅ VENDA ' : ' ❌ VENDA ') +
       p.par + ' @ ' + preco + ' — ' + razao + ' · P&L ' + pnl.toFixed(4) + ' USDT');
   ia.posicao = null;
+  ia.saidaPendente = 0;
+  // v3.0.3: tomou corte? o par entra em cooldown (VULCAN nao bloqueia ninguem)
+  if (tipoSaida === 'corte' && ia.nome !== 'VULCAN') {
+    cooldownPares.set(p.par, Date.now() + CONFIG.COOLDOWN_STOP_MIN * 60000);
+    log('INFO', p.par + ' em cooldown pos-stop por ' + CONFIG.COOLDOWN_STOP_MIN + ' min');
+  }
   sincronizar();
+  } finally { ia.fechando = false; }
 }
 
 // ---------- CICLO PRINCIPAL (1 radar · cada IA decide e gerencia sozinha) ----------
+let cicloRodando = false;
 async function ciclo() {
+  if (cicloRodando) return; // v3.0.3: radar lento nao pode empilhar ciclos
+  cicloRodando = true;
   try {
     if (!state.botLigado) return;
     state.ciclos++;
@@ -333,15 +408,35 @@ async function ciclo() {
     // 1ª PASSADA — cada IA gerencia a POSIÇÃO ABERTA dela
     for (const ia of TIME) {
       if (!ia.posicao) continue;
-      const closes = radarCloses.get(ia.posicao.par);
-      if (!closes) continue;
+      let closes = radarCloses.get(ia.posicao.par);
+      if (!closes) { // v3.0.3: posicao fora do top do radar nao fica orfa
+        try { closes = await fetchCloses(ia.posicao.par); }
+        catch (e) { continue; }
+      }
       const preco  = closes[closes.length - 1];
-      const nota   = metricasDe(closes)[ia.metrica];
+      const nota   = notaDeSaida(ia, closes);
       const varPct = ((preco - ia.posicao.entrada) / ia.posicao.entrada) * 100;
       try {
-        if (varPct >= ia.take)      await fecharPosicao(ia, preco, 'alvo +' + varPct.toFixed(2) + '%');
-        else if (varPct <= -ia.stop) await fecharPosicao(ia, preco, 'corte ' + varPct.toFixed(2) + '%');
-        else if (nota < ia.venda)    await fecharPosicao(ia, preco, 'nota caiu pra ' + nota);
+        if (varPct >= ia.take) {
+          await fecharPosicao(ia, preco, 'alvo +' + varPct.toFixed(2) + '%', 'alvo');
+        } else if (varPct <= -ia.stop) {
+          await fecharPosicao(ia, preco, 'corte ' + varPct.toFixed(2) + '%', 'corte');
+        } else if (nota < ia.venda) {
+          // v3.0.3: saida por nota exige confirmacao (SAIDA_CONFIRMACOES
+          // ciclos seguidos), exceto pra proteger lucro ja relevante.
+          // Antes, um unico ciclo de nota baixa vendia por troco.
+          ia.saidaPendente = (ia.saidaPendente || 0) + 1;
+          if (varPct >= CONFIG.SAIDA_LUCRO_MIN ||
+              ia.saidaPendente >= CONFIG.SAIDA_CONFIRMACOES) {
+            await fecharPosicao(ia, preco, 'nota caiu pra ' + nota, 'nota');
+          } else {
+            log('INFO', ia.nome + ' ' + ia.posicao.par + ': nota ' + nota +
+                ' — aguardando confirmacao pra sair (' + ia.saidaPendente +
+                '/' + CONFIG.SAIDA_CONFIRMACOES + ')');
+          }
+        } else {
+          ia.saidaPendente = 0; // nota se recuperou: zera a contagem
+        }
       } catch (e) { log('ERRO', ia.nome + ' falhou ao vender: ' + e.message); }
     }
 
@@ -349,8 +444,10 @@ async function ciclo() {
     const ocupadas = new Set(TIME.filter(i => i.posicao).map(i => i.posicao.par));
     for (const ia of TIME) {
       if (ia.posicao || ia.pausado) continue;
-      const alvo = achados.filter(a => !ocupadas.has(a.par))
-                          .sort((a, b) => b[ia.metrica] - a[ia.metrica])[0];
+      const alvo = achados
+        .filter(a => !ocupadas.has(a.par) &&
+                     (ia.nome === 'VULCAN' || !parEmCooldown(a.par))) // v3.0.3
+        .sort((a, b) => b[ia.metrica] - a[ia.metrica])[0];
       if (alvo && alvo[ia.metrica] >= ia.compra) {
         try { await abrirPosicao(ia, alvo); ocupadas.add(alvo.par); }
         catch (e) { log('ERRO', ia.nome + ' falhou ao comprar: ' + e.message); }
@@ -360,6 +457,26 @@ async function ciclo() {
   } catch (e) {
     log('ERRO', 'ciclo: ' + e.message);
     state.ultimaMsg = 'erro no ciclo: ' + e.message;
+  } finally { cicloRodando = false; }
+}
+
+// v3.0.3 — VIGIA RAPIDO: o ciclo de 3 min fazia o stop de -2% virar -2,2%,
+// -2,7%... Este vigia olha SO as posicoes abertas a cada VIGIA_MS (15s) e
+// fecha no alvo/corte sem esperar o radar. (No modo real, o ideal continua
+// sendo ordem stop na propria OKX — fica como proximo passo.)
+async function vigiarPosicoes() {
+  if (!state.botLigado) return;
+  for (const ia of TIME) {
+    if (!ia.posicao || ia.fechando) continue;
+    try {
+      const preco = await buscarPrecoAtual(ia.posicao.par);
+      const varPct = ((preco - ia.posicao.entrada) / ia.posicao.entrada) * 100;
+      if (varPct >= ia.take) {
+        await fecharPosicao(ia, preco, 'alvo +' + varPct.toFixed(2) + '% (vigia)', 'alvo');
+      } else if (varPct <= -ia.stop) {
+        await fecharPosicao(ia, preco, 'corte ' + varPct.toFixed(2) + '% (vigia)', 'corte');
+      }
+    } catch (e) { /* ticker falhou: tenta de novo no proximo vigia */ }
   }
 }
 
@@ -372,6 +489,7 @@ log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra
 state.ultimaMsg = 'v3.0 no ar — primeira varredura em andamento…';
 ciclo();
 setInterval(ciclo, CONFIG.CICLO_MS);
+setInterval(vigiarPosicoes, CONFIG.VIGIA_MS); // v3.0.3
 
 // ─── FIM DA ENTREGA 2 de 6 · A ENTREGA 3 cola IMEDIATAMENTE abaixo disto ───
 // ═══════════════════════════════════════════════════════════
@@ -379,7 +497,11 @@ setInterval(ciclo, CONFIG.CICLO_MS);
 // ═══════════════════════════════════════════════════════════
 const http = require('http');
 const PORT      = process.env.PORT || 3000;
-const API_TOKEN = process.env.API_TOKEN || 'moneyai2026';
+// v3.0.3: SEM token padrao. Antes o padrao era uma senha conhecida de quem
+// lesse o codigo — e com ela da pra ativar o MODO REAL pelo painel.
+// Defina API_TOKEN no Environment da Render; sem ele, a API fica fechada.
+const API_TOKEN = process.env.API_TOKEN || '';
+if (!API_TOKEN) log('WARN', 'API_TOKEN nao definido — painel/API bloqueados ate definir no Environment');
 
 // ---------- HELPERS DE HTTP ----------
 function mandarJSON(res, codigo, obj) {
@@ -394,6 +516,7 @@ function lerBody(req) {
   });
 }
 function autorizado(req) {
+  if (!API_TOKEN) return false;
   const h = req.headers['authorization'] || '';
   if (h.replace(/^Bearer\s+/i, '') === API_TOKEN) return true;
   const u = new URL(req.url, 'http://x');
