@@ -1265,7 +1265,7 @@ if (!TEM_ZAP && !TEM_TG) {
 } else {
   log('INFO', 'Notificações ligadas: ' + (TEM_ZAP ? 'WhatsApp ✅ ' : 'WhatsApp — ') +
                (TEM_TG ? 'Telegram ✅' : 'Telegram —'));
-  notificar('🚀 v3.0.1 no ar — te aviso compras, vendas, pausas e troca de modo 🔔');
+  notificar('🚀 no ar — te aviso compras, vendas, pausas e troca de modo 🔔');
   let zapUltimoT = Date.now(), ultimoBeat = Date.now(), ultimoResumoDia = '';
   setInterval(async () => {
     try {
@@ -1302,7 +1302,7 @@ if (!TEM_ZAP && !TEM_TG) {
           linhas.join('\n') +
           '\nTotal: ' + st.trades + ' trades · winrate ' + (st.winrate == null ? '—' : st.winrate + '%') +
           ' · expectancy ' + (st.expectancy == null ? '—' : st.expectancy.toFixed(4) + ' USDT/trade') +
-          '\n🚪 Porteiros vetos acumulados: ' + porteiroStats.vetos);
+          '\n🚪 Vetos do porteiro acumulados: ' + porteiroStats.vetos);
       }
       zapUltimoT = agora;
     } catch (e) { log('AVISO', 'notificador: ' + e.message); }
