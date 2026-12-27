@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v3.0.5 "EQUIPE DE IAs" — server.js
+//  MoneyAI v3.0.6 "EQUIPE DE IAs" — server.js
+//  v3.0.6: MEMORIA — estado persistido (Upstash ou arquivo), placar
+//  estatistico (expectancy/drawdown) e resumo diario nas notificacoes.
 //  v3.0.5: mesa pixel-art animada no painel (cards + escritorio das IAs).
 //  v3.0.4: PORTEIRO pre-compra (volume minimo, spread maximo e veto em
 //  tempestade do BTC) pra MATRIX/FALCON; VULCAN isento, como sempre.
@@ -11,6 +13,7 @@
 // ═══════════════════════════════════════════════════════════
 'use strict';
 const crypto = require('crypto');
+const fs = require('fs'); // v3.0.6: persistencia em arquivo (reserva)
 
 // ---------- CONFIG (v3.0.2 — calibragem de fábrica) ----------
 const CONFIG = {
@@ -364,6 +367,139 @@ async function regimeDoBTC() {
   } catch (e) { return null; }
 }
 
+
+// ═══ v3.0.6 — MEMORIA DO BOT ═══
+// O estado (posicoes, placar, historico, vetos, cooldowns, ciclos) e
+// salvo a cada trade/veto e restaurado no boot. Dois cofres:
+//  1) Upstash Redis (gratuito) se UPSTASH_REDIS_REST_URL e
+//     UPSTASH_REDIS_REST_TOKEN estiverem no Environment — sobrevive a
+//     deploy, reinicio e sono da instancia Free.
+//  2) Arquivo local estado-moneyai.json como reserva — sobrevive a
+//     reinicio simples, mas o disco da Render Free e temporario entre
+//     deploys. Pra memoria de verdade, configure o Upstash.
+const ESTADO = {
+  url:   process.env.UPSTASH_REDIS_REST_URL   || '',
+  token: process.env.UPSTASH_REDIS_REST_TOKEN || '',
+  chave: process.env.ESTADO_CHAVE || 'moneyai:estado:v1',
+  arquivo: process.env.ESTADO_ARQUIVO || 'estado-moneyai.json',
+};
+const TEM_UPSTASH = Boolean(ESTADO.url && ESTADO.token);
+let salvandoEstado = false, salvarDeNovo = false;
+
+function fotoDoEstado() {
+  return {
+    versao: 1, salvoEm: Date.now(), ciclos: state.ciclos,
+    time: TIME.map(ia => ({ nome: ia.nome, posicao: ia.posicao,
+      realizado: ia.realizado, wins: ia.wins, losses: ia.losses,
+      lossesSeguidos: ia.lossesSeguidos, pausado: ia.pausado })),
+    tradeHistory: tradeHistory.slice(0, 1000),
+    porteiroStats, cooldowns: [...cooldownPares.entries()],
+  };
+}
+async function salvarEstado() {
+  if (salvandoEstado) { salvarDeNovo = true; return; }
+  salvandoEstado = true;
+  try {
+    const foto = JSON.stringify(fotoDoEstado());
+    if (TEM_UPSTASH) {
+      const r = await fetch(ESTADO.url + '/set/' + encodeURIComponent(ESTADO.chave), {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + ESTADO.token },
+        body: foto,
+      });
+      if (!r.ok) throw new Error('Upstash HTTP ' + r.status);
+    } else {
+      fs.writeFileSync(ESTADO.arquivo, foto);
+    }
+  } catch (e) {
+    log('AVISO', 'nao consegui salvar o estado: ' + e.message);
+  } finally {
+    salvandoEstado = false;
+    if (salvarDeNovo) { salvarDeNovo = false; salvarEstado(); }
+  }
+}
+async function carregarEstado() {
+  try {
+    let bruto = null;
+    if (TEM_UPSTASH) {
+      const r = await fetch(ESTADO.url + '/get/' + encodeURIComponent(ESTADO.chave), {
+        headers: { Authorization: 'Bearer ' + ESTADO.token },
+      });
+      if (!r.ok) throw new Error('Upstash HTTP ' + r.status);
+      const json = await r.json();
+      bruto = json && json.result;
+    } else if (fs.existsSync(ESTADO.arquivo)) {
+      bruto = fs.readFileSync(ESTADO.arquivo, 'utf8');
+    }
+    if (!bruto) {
+      log('INFO', 'Memoria: nenhum estado salvo — comecando do zero (' +
+          (TEM_UPSTASH ? 'Upstash' : 'arquivo local') + ')');
+      return;
+    }
+    const foto = JSON.parse(bruto);
+    state.ciclos = foto.ciclos || 0;
+    for (const salvo of (foto.time || [])) {
+      const ia = TIME.find(i => i.nome === salvo.nome);
+      if (!ia) continue;
+      ia.posicao = salvo.posicao || null;
+      ia.realizado = salvo.realizado || 0;
+      ia.wins = salvo.wins || 0;
+      ia.losses = salvo.losses || 0;
+      ia.lossesSeguidos = salvo.lossesSeguidos || 0;
+      ia.pausado = Boolean(salvo.pausado);
+    }
+    tradeHistory.length = 0;
+    tradeHistory.push(...(foto.tradeHistory || []));
+    if (foto.porteiroStats) Object.assign(porteiroStats, foto.porteiroStats);
+    cooldownPares.clear();
+    for (const [par, ate] of (foto.cooldowns || [])) {
+      if (ate > Date.now()) cooldownPares.set(par, ate);
+    }
+    // Seguranca: posicao REAL restaurada exige modo real pra ser gerida;
+    // sem posicao real, o bot acorda em SIMULADO como sempre.
+    const temPosicaoReal = TIME.some(i => i.posicao && i.posicao.modoReal);
+    if (temPosicaoReal && CHAVES_OK) {
+      state.modoReal = true;
+      log('WARN', 'Memoria: posicao REAL restaurada — modo REAL retomado pra gerir a posicao');
+    }
+    const abertas = TIME.filter(i => i.posicao).map(i => i.nome + ':' + i.posicao.par);
+    log('INFO', 'Memoria restaurada (' + (TEM_UPSTASH ? 'Upstash' : 'arquivo local') +
+        '): ' + state.ciclos + ' ciclos · ' + tradeHistory.length + ' trades no historico' +
+        (abertas.length ? ' · posicoes abertas: ' + abertas.join(', ') : ''));
+  } catch (e) {
+    log('AVISO', 'nao consegui restaurar o estado (' + e.message + ') — comecando do zero');
+  }
+}
+
+// Placar de verdade, calculado do historico de vendas realizadas.
+function estatisticas(nome) {
+  const vendas = tradeHistory
+    .filter(t => t.tipo === 'SELL' && t.pnl != null && (!nome || t.nome === nome))
+    .slice().reverse(); // cronologico
+  const wins = vendas.filter(t => t.pnl > 0);
+  const losses = vendas.filter(t => t.pnl < 0);
+  const soma = arr => arr.reduce((s, t) => s + t.pnl, 0);
+  let acumulado = 0, pico = 0, drawdown = 0, seqLoss = 0, piorSeqLoss = 0;
+  for (const t of vendas) {
+    acumulado += t.pnl;
+    if (acumulado > pico) pico = acumulado;
+    if (pico - acumulado > drawdown) drawdown = pico - acumulado;
+    seqLoss = t.pnl < 0 ? seqLoss + 1 : 0;
+    if (seqLoss > piorSeqLoss) piorSeqLoss = seqLoss;
+  }
+  const n = vendas.length;
+  return {
+    trades: n, wins: wins.length, losses: losses.length,
+    winrate: n ? Number((wins.length / n * 100).toFixed(1)) : null,
+    pnl: Number(soma(vendas).toFixed(6)),
+    ganhoMedio: wins.length ? Number((soma(wins) / wins.length).toFixed(6)) : null,
+    perdaMedia: losses.length ? Number((soma(losses) / losses.length).toFixed(6)) : null,
+    expectancy: n ? Number((soma(vendas) / n).toFixed(6)) : null, // USDT por trade
+    drawdownMax: Number(drawdown.toFixed(6)),
+    piorSequenciaLoss: piorSeqLoss,
+  };
+}
+
 // ---------- Agrega a ficha do time pro painel ----------
 function sincronizar() {
   const ativos = TIME.filter(i => i.posicao);
@@ -386,13 +522,15 @@ function despausarTime() {
 function registrarTrade(tipo, par, preco, qtd, motivo, pnl, nome) {
   tradeHistory.unshift({ t: Date.now(), tipo, par, preco, qtd, motivo,
     pnl: pnl === undefined ? null : pnl, nome });
-  if (tradeHistory.length > 200) tradeHistory.length = 200;
+  salvarEstado(); // v3.0.6: memoria atualizada a cada trade
+  if (tradeHistory.length > 1000) tradeHistory.length = 1000; // v3.0.6
 }
 async function abrirPosicao(ia, alvo) {
   const qtd = ia.usdt / alvo.preco;
   if (state.modoReal) await enviarOrdemOKX(alvo.par, 'buy', qtd);
   ia.posicao = { par: alvo.par, entrada: alvo.preco, qtd,
-                 abertura: Date.now(), scoreEntrada: alvo[ia.metrica] };
+                 abertura: Date.now(), scoreEntrada: alvo[ia.metrica],
+                 modoReal: state.modoReal }; // v3.0.6
   registrarTrade('BUY', alvo.par, alvo.preco, qtd,
     '[' + ia.nome + '] nota ' + alvo[ia.metrica] + '/100', undefined, ia.nome);
   log('TRADE', ia.emoji + ' ' + ia.nome + ' 📈 COMPRA ' + alvo.par + ' @ ' +
@@ -508,6 +646,7 @@ async function ciclo() {
           porteiroStats.vetos++;
           porteiroStats.ultimoVeto = { t: Date.now(), ia: ia.nome,
                                        par: alvo.par, motivo: veredito.motivo };
+          salvarEstado();
           log('INFO', '🚪 PORTEIRO vetou ' + ia.nome + ' em ' + alvo.par +
               ' (nota ' + alvo[ia.metrica] + '): ' + veredito.motivo);
           continue;
@@ -518,6 +657,7 @@ async function ciclo() {
       }
     }
     sincronizar();
+    salvarEstado(); // v3.0.6: ciclos e clima tambem sao memoria
   } catch (e) {
     log('ERRO', 'ciclo: ' + e.message);
     state.ultimaMsg = 'erro no ciclo: ' + e.message;
@@ -551,9 +691,13 @@ log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
 state.ultimaMsg = 'v3.0 no ar — primeira varredura em andamento…';
-ciclo();
-setInterval(ciclo, CONFIG.CICLO_MS);
-setInterval(vigiarPosicoes, CONFIG.VIGIA_MS); // v3.0.3
+(async () => { // v3.0.6: memoria primeiro, operacao depois
+  await carregarEstado();
+  sincronizar();
+  ciclo();
+  setInterval(ciclo, CONFIG.CICLO_MS);
+  setInterval(vigiarPosicoes, CONFIG.VIGIA_MS); // v3.0.3
+})();
 
 // ─── FIM DA ENTREGA 2 de 6 · A ENTREGA 3 cola IMEDIATAMENTE abaixo disto ───
 // ═══════════════════════════════════════════════════════════
@@ -599,6 +743,7 @@ function fichaDoTime(ia) {
   return { nome: ia.nome, emoji: ia.emoji, missao: ia.missao, pausado: ia.pausado,
            posicao: pos, wins: ia.wins, losses: ia.losses,
            lossesSeguidos: ia.lossesSeguidos, usdt: ia.usdt,
+           stats: estatisticas(ia.nome),
            realizado: Number(ia.realizado.toFixed(6)) };
 }
 
@@ -771,6 +916,10 @@ const PAINEL_CORPO = `<body>
       <div class="campo"><div class="rotulo">WINS / LOSSES</div><div class="valor" id="campoWl">—</div></div>
       <div class="campo"><div class="rotulo">MELHOR OPORTUNIDADE</div><div class="valor" id="campoMelhor">—</div></div>
       <div class="campo"><div class="rotulo">CICLOS</div><div class="valor" id="campoCiclos">—</div></div>
+      <div class="campo"><div class="rotulo">EXPECTANCY / TRADE</div><div class="valor" id="campoExpectancy">—</div></div>
+      <div class="campo"><div class="rotulo">GANHO MÉDIO</div><div class="valor" id="campoGanhoMedio">—</div></div>
+      <div class="campo"><div class="rotulo">PERDA MÉDIA</div><div class="valor" id="campoPerdaMedia">—</div></div>
+      <div class="campo"><div class="rotulo">DRAWDOWN MÁX</div><div class="valor" id="campoDrawdown">—</div></div>
     </div>
   </div>
   <div class="painel oculto" id="painelRadar">
@@ -870,6 +1019,16 @@ function pintarResumo(s){
   $('campoWl').textContent = s.wins + ' / ' + s.losses;
   $('campoMelhor').textContent = s.melhor ? (s.melhor.par + ' · nota ' + s.melhor.score) : '—';
   $('campoCiclos').textContent = s.ciclos;
+  var st = s.estatisticas || {};
+  function campoStats(id, v){
+    var el = $(id);
+    el.textContent = (v == null) ? '—' : sinal(v) + Number(v).toFixed(4);
+    el.className = 'valor ' + cor(v || 0);
+  }
+  campoStats('campoExpectancy', st.expectancy);
+  campoStats('campoGanhoMedio', st.ganhoMedio);
+  campoStats('campoPerdaMedia', st.perdaMedia);
+  campoStats('campoDrawdown', st.drawdownMax == null ? null : -st.drawdownMax);
 }
 function pintarFichas(fichas, porteiro){
   var html = '';
@@ -1017,6 +1176,7 @@ const server = http.createServer(async (req, res) => {
         losses: state.losses, melhor: state.melhor,
         radar: state.radar.slice(0, 20), fichas: TIME.map(fichaDoTime),
         porteiro: porteiroStats, serie: state.Serie.slice(-60),
+        estatisticas: estatisticas(),
       }); return;
     }
     if (rota === '/api/time' && req.method === 'GET') {
@@ -1106,7 +1266,7 @@ if (!TEM_ZAP && !TEM_TG) {
   log('INFO', 'Notificações ligadas: ' + (TEM_ZAP ? 'WhatsApp ✅ ' : 'WhatsApp — ') +
                (TEM_TG ? 'Telegram ✅' : 'Telegram —'));
   notificar('🚀 v3.0.1 no ar — te aviso compras, vendas, pausas e troca de modo 🔔');
-  let zapUltimoT = Date.now(), ultimoBeat = Date.now();
+  let zapUltimoT = Date.now(), ultimoBeat = Date.now(), ultimoResumoDia = '';
   setInterval(async () => {
     try {
       const agora = Date.now();
@@ -1122,6 +1282,27 @@ if (!TEM_ZAP && !TEM_TG) {
           (state.modoReal ? 'REAL 🔴' : 'SIMULADO') +
           (state.botLigado ? '' : ' · ⚠️ BOT DESLIGADO') +
           (pausadas.length ? ' · pausadas: ' + pausadas.join(', ') : ''));
+      }
+      // v3.0.6: resumo do dia as 21h (Fortaleza) — registro fora do servidor
+      const partes = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Fortaleza',
+        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false })
+        .formatToParts(new Date(agora));
+      const campo = n => (partes.find(p => p.type === n) || {}).value;
+      const hoje = campo('year') + '-' + campo('month') + '-' + campo('day');
+      if (Number(campo('hour')) >= 21 && ultimoResumoDia !== hoje) {
+        ultimoResumoDia = hoje;
+        const st = estatisticas();
+        const linhas = TIME.map(ia => {
+          const s2 = estatisticas(ia.nome);
+          return ia.emoji + ' ' + ia.nome + ': ' + s2.wins + 'W/' + s2.losses + 'L · P&L ' +
+            (s2.pnl >= 0 ? '+' : '') + s2.pnl.toFixed(4) + ' USDT' +
+            (ia.posicao ? ' · posicionada em ' + ia.posicao.par : '');
+        });
+        await notificar('📊 Resumo do dia ' + hoje + ' (' + (state.modoReal ? 'REAL' : 'SIMULADO') + ')\n' +
+          linhas.join('\n') +
+          '\nTotal: ' + st.trades + ' trades · winrate ' + (st.winrate == null ? '—' : st.winrate + '%') +
+          ' · expectancy ' + (st.expectancy == null ? '—' : st.expectancy.toFixed(4) + ' USDT/trade') +
+          '\n🚪 Porteiros vetos acumulados: ' + porteiroStats.vetos);
       }
       zapUltimoT = agora;
     } catch (e) { log('AVISO', 'notificador: ' + e.message); }
