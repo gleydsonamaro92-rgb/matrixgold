@@ -1,5 +1,9 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v3.0.6 "EQUIPE DE IAs" — server.js
+//  MoneyAI v3.0.7 "EQUIPE DE IAs" — server.js
+//  v3.0.7: TRAILING STOP na MATRIX e no FALCON (VULCAN intacta):
+//  lucro >= TRAILING_ATIVA_PCT arma o trailing; a saida passa a ser
+//  cair TRAILING_QUEDA_PCT do topo, sem TP fixo nem saida por nota
+//  cortando o ganho no meio do caminho.
 //  v3.0.6: MEMORIA — estado persistido (Upstash ou arquivo), placar
 //  estatistico (expectancy/drawdown) e resumo diario nas notificacoes.
 //  v3.0.5: mesa pixel-art animada no painel (cards + escritorio das IAs).
@@ -28,6 +32,10 @@ const CONFIG = {
   TAXA_PCT:          Number(process.env.TAXA_PCT          || 0.1),   // taxa estimada por lado (%) no P&L
   SAIDA_CONFIRMACOES: Number(process.env.SAIDA_CONFIRMACOES || 2),    // ciclos seguidos p/ sair por nota
   SAIDA_LUCRO_MIN:    Number(process.env.SAIDA_LUCRO_MIN    || 0.4), // %: acima disso, sai por nota sem esperar
+  // v3.0.7 — TRAILING STOP (MATRIX/FALCON): o placar mostrou ganho medio
+  // menor que a perda media — o lucro saia cedo, a perda ia ate o fim.
+  TRAILING_ATIVA_PCT: Number(process.env.TRAILING_ATIVA_PCT || 1),   // % de lucro que arma o trailing
+  TRAILING_QUEDA_PCT: Number(process.env.TRAILING_QUEDA_PCT || 0.5), // % de queda do topo que realiza
   // v3.0.4 — PORTEIRO: qualidade minima pra uma compra ser autorizada.
   // Calibrado com dados reais da OKX em 2026-12-26: no top 40 por volume,
   // o menor volume 24h era ~1,1M USDT e o spread mediano era 0,023%
@@ -571,6 +579,30 @@ async function fecharPosicao(ia, preco, razao, tipoSaida) {
   } finally { ia.fechando = false; }
 }
 
+
+// v3.0.7 — TRAILING STOP: devolve true se a posicao deve fechar agora.
+// Arma quando o lucro chega em TRAILING_ATIVA_PCT; depois acompanha o
+// topo e realiza se o preco cair TRAILING_QUEDA_PCT a partir dele.
+// Enquanto armado, TP fixo e saida por nota NAO cortam a posicao —
+// quem manda e o trailing (o corte de perda continua valendo).
+// VULCAN fica fora: ninguem mexe em quem ta pagando a conta.
+function trailingMandaFechar(ia, preco) {
+  if (!ia.posicao || ia.nome === 'VULCAN') return false;
+  const p = ia.posicao;
+  if (!p.topo || preco > p.topo) p.topo = preco;
+  const varPct = ((preco - p.entrada) / p.entrada) * 100;
+  if (!p.trailingAtivo && varPct >= CONFIG.TRAILING_ATIVA_PCT) {
+    p.trailingAtivo = true;
+    log('INFO', '🎢 ' + ia.nome + ' ' + p.par + ': trailing ARMADO em +' +
+        varPct.toFixed(2) + '% — agora so sai caindo ' +
+        CONFIG.TRAILING_QUEDA_PCT + '% do topo');
+    salvarEstado();
+  }
+  if (!p.trailingAtivo) return false;
+  const quedaDoTopo = ((p.topo - preco) / p.topo) * 100;
+  return quedaDoTopo >= CONFIG.TRAILING_QUEDA_PCT;
+}
+
 // ---------- CICLO PRINCIPAL (1 radar · cada IA decide e gerencia sozinha) ----------
 let cicloRodando = false;
 async function ciclo() {
@@ -604,11 +636,13 @@ async function ciclo() {
       const nota   = notaDeSaida(ia, closes);
       const varPct = ((preco - ia.posicao.entrada) / ia.posicao.entrada) * 100;
       try {
-        if (varPct >= ia.take) {
-          await fecharPosicao(ia, preco, 'alvo +' + varPct.toFixed(2) + '%', 'alvo');
+        if (trailingMandaFechar(ia, preco)) {
+          await fecharPosicao(ia, preco, 'trailing +' + varPct.toFixed(2) + '% (caiu do topo)', 'trailing');
         } else if (varPct <= -ia.stop) {
           await fecharPosicao(ia, preco, 'corte ' + varPct.toFixed(2) + '%', 'corte');
-        } else if (nota < ia.venda) {
+        } else if (!ia.posicao.trailingAtivo && varPct >= ia.take) {
+          await fecharPosicao(ia, preco, 'alvo +' + varPct.toFixed(2) + '%', 'alvo');
+        } else if (!ia.posicao.trailingAtivo && nota < ia.venda) {
           // v3.0.3: saida por nota exige confirmacao (SAIDA_CONFIRMACOES
           // ciclos seguidos), exceto pra proteger lucro ja relevante.
           // Antes, um unico ciclo de nota baixa vendia por troco.
@@ -675,10 +709,12 @@ async function vigiarPosicoes() {
     try {
       const preco = await buscarPrecoAtual(ia.posicao.par);
       const varPct = ((preco - ia.posicao.entrada) / ia.posicao.entrada) * 100;
-      if (varPct >= ia.take) {
-        await fecharPosicao(ia, preco, 'alvo +' + varPct.toFixed(2) + '% (vigia)', 'alvo');
+      if (trailingMandaFechar(ia, preco)) {
+        await fecharPosicao(ia, preco, 'trailing +' + varPct.toFixed(2) + '% (caiu do topo, vigia)', 'trailing');
       } else if (varPct <= -ia.stop) {
         await fecharPosicao(ia, preco, 'corte ' + varPct.toFixed(2) + '% (vigia)', 'corte');
+      } else if (!ia.posicao.trailingAtivo && varPct >= ia.take) {
+        await fecharPosicao(ia, preco, 'alvo +' + varPct.toFixed(2) + '% (vigia)', 'alvo');
       }
     } catch (e) { /* ticker falhou: tenta de novo no proximo vigia */ }
   }
