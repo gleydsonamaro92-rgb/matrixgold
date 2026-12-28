@@ -1,5 +1,17 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v4.1.3 — server.js
+//  MoneyAI v4.1.5 — server.js
+//  v4.1.5: MENU LATERAL (gaveta) igual a foto de referencia —
+//  desliza da esquerda (~78%), fundo escurecido, itens com icone
+//  + dado real (Painel, Resumo diario 21h com contagem, Ordens,
+//  Resultado do dia, Gerenciamento, Configuracoes), rodape com
+//  relogio/data/Gleydson/Sair. Sem toggles decorativos.
+//  Motor/travas/layout fixo+rolagem intocados.
+//  v4.1.4: CORRECAO DA ROLAGEM — o login abria #app com
+//  display:block inline e a classe .aberto (flex) nunca entrava;
+//  sem flex, #conteudoAbas nao tinha altura limitada e o
+//  overflow-y nunca rolava (so cortava). Agora abre com a classe,
+//  parte fixa compactada e area rolavel de verdade no iOS.
+//  Motor/travas intocados.
 //  v4.1.3: LAYOUT DE APP — topo/ticker/modulos/nucleo/sessao/abas
 //  fixos, so o conteudo da aba rola, botao LIGAR/DESLIGAR fixo no
 //  rodape sem cobrir as abas e tipografia menor (referencia).
@@ -1293,14 +1305,14 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'MoneyAI v4.1.3 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'MoneyAI v4.1.5 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — travas do REAL ativas (stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT, perda dia max ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT, stop algo na OKX); DEMO continua padrao' : 'ausentes — operando em DEMO (SIMULADO)'));
-log('INFO', 'Estrategias v4.1.3: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
+log('INFO', 'Estrategias v4.1.5: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · VIGIA DE TOPO ' + (CONFIG.VIGIA_TOPO_ATIVO ? 'ligado' : 'desligado'));
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v4.1.3 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.1.5 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1361,8 +1373,8 @@ function fichaDoTime(ia) {
 }
 
 // ─── GANCHO DO PAINEL: a ENTREGA 4 (CSS skin MT5) cola IMEDIATAMENTE abaixo disto ───
-// ═══ MoneyAI v4.1.3 — PAINEL FIEL A FOTO (modulos + nucleo) ═══
-const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v4.1.3</title>
+// ═══ MoneyAI v4.1.5 — PAINEL FIEL A FOTO (modulos + nucleo + gaveta) ═══
+const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v4.1.5</title>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;width:100%;max-width:100%;height:100%;overflow:hidden}
@@ -1378,11 +1390,12 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #login button:disabled{opacity:.6}
 #app{display:none}
 #app.aberto{display:flex;flex-direction:column}
-#topo,#menuGaveta,#avisoReal,#aviso,#ticker,#palco,#sessao,.abas{flex:none}
-/* v4.1.3: so o conteudo da aba rola; padding inferior reserva a altura do botao fixo */
-#conteudoAbas{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding-bottom:104px}
+#topo,#avisoReal,#aviso,#ticker,#palco,#sessao,.abas{flex:none}
+/* v4.1.4: so o conteudo da aba rola (flex:1 + min-height:0 dentro do
+   #app.aberto em coluna); padding inferior reserva o botao fixo */
+#conteudoAbas{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding-bottom:104px;position:relative;z-index:1}
 /* topo fino igual a foto */
-#topo{display:flex;align-items:center;gap:10px;padding:10px 14px 8px;background:rgba(4,16,26,.65)}
+#topo{display:flex;align-items:center;gap:10px;padding:8px 14px 6px;background:rgba(4,16,26,.65)}
 #btnMenu{background:none;border:none;color:#38bdf8;font-size:18px;cursor:pointer;padding:2px 4px;line-height:1}
 #seloModo{background:rgba(8,47,73,.5);border:1px solid rgba(125,211,252,.55);color:#e0f2fe;border-radius:7px;padding:6px 13px;font-family:inherit;font-size:12px;letter-spacing:2px;cursor:pointer}
 #seloModo.real{border-color:#f87171;color:#fecaca;background:rgba(127,29,29,.45)}
@@ -1393,39 +1406,65 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #saldoCaixa{margin-left:auto;text-align:right}
 #saldoCaixa .rotulo{font-size:9.5px;letter-spacing:2.5px;color:#94a3b8}
 #saldoValor{font-size:19px;font-weight:800;color:#fff;line-height:1.15;white-space:nowrap}
-#menuGaveta{display:none;padding:8px 14px 10px;background:rgba(4,16,26,.85);border-bottom:1px solid rgba(56,189,248,.2);font-size:11.5px;color:#a9c6dc;line-height:1.9}
-#menuGaveta b{color:#fff}
-#menuGaveta .logo{font-weight:900;letter-spacing:4px;color:#fff}
-#menuGaveta .logo span{color:#f59e0b}
-#avisoReal{padding:4px 14px;font-size:9.5px;color:#b45309;letter-spacing:.4px;background:rgba(4,16,26,.5)}
+/* v4.1.5: gaveta lateral igual a foto — desliza da esquerda (~78%),
+   fundo do painel escurecido atras, fecha tocando fora ou no item */
+#gavetaFundo{position:fixed;inset:0;background:rgba(0,4,10,.62);opacity:0;pointer-events:none;transition:opacity .25s;z-index:60}
+#gavetaFundo.aberta{opacity:1;pointer-events:auto}
+#menuGaveta{position:fixed;top:0;left:0;bottom:0;width:min(78vw,340px);background:#04121f;border-right:1px solid rgba(56,189,248,.35);z-index:61;transform:translateX(-105%);transition:transform .28s ease;display:flex;flex-direction:column;overflow-y:auto;-webkit-overflow-scrolling:touch;box-shadow:18px 0 44px rgba(0,0,0,.55)}
+#menuGaveta.aberta{transform:translateX(0)}
+.gv-topo{display:flex;align-items:center;gap:12px;padding:18px 18px 16px;border-bottom:1px solid rgba(56,189,248,.18)}
+.gv-logo{flex:none}
+.gv-marca{font-weight:800;letter-spacing:4px;color:#fff;font-size:16px}
+.gv-marca span{color:#f59e0b}
+.gv-versao{font-size:9.5px;letter-spacing:2px;color:#7d99b0;margin-top:2px}
+.gv-itens{padding:8px 0 4px}
+.gv-item{display:flex;align-items:flex-start;gap:16px;width:100%;text-align:left;background:none;border:none;border-left:4px solid transparent;padding:11px 18px 11px 22px;font-family:inherit;cursor:pointer;color:#dbeafe}
+.gv-item svg{flex:none;margin-top:2px;color:#38bdf8}
+.gv-item .gv-titulo{display:block;font-size:16px;font-weight:600;color:#cbd5e1;line-height:1.25}
+.gv-item .gv-sub{display:block;font-size:12.5px;color:#8fa9bd;margin-top:2px;line-height:1.4}
+.gv-item.destaque{background:linear-gradient(90deg,rgba(245,158,11,.28),rgba(245,158,11,.05) 75%);border-left-color:#f59e0b;clip-path:polygon(0 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%)}
+.gv-item.destaque svg{color:#f59e0b}
+.gv-item.destaque .gv-titulo{color:#fff;font-weight:800}
+.gv-sub.ligado{color:#22c55e}.gv-sub.desligado{color:#fb7185}
+.gv-sub.pos{color:#22c55e}.gv-sub.neg{color:#fb7185}
+#gvConfigDetalhe{display:none;margin:2px 18px 8px 62px;padding:10px 12px;background:rgba(8,47,73,.35);border:1px solid rgba(56,189,248,.18);font-size:11.5px;color:#a9c6dc;line-height:1.9}
+#gvConfigDetalhe.aberto{display:block}
+#gvConfigDetalhe b{color:#fff}
+.gv-rodape{margin-top:auto;border-top:1px solid rgba(56,189,248,.18);padding:16px 22px calc(18px + env(safe-area-inset-bottom))}
+#gvRelogio{font-size:26px;font-weight:800;color:#fff;letter-spacing:1px;font-variant-numeric:tabular-nums;line-height:1.1}
+#gvData{font-size:12.5px;color:#8fa9bd;margin-top:5px}
+#gvNome{font-size:13.5px;color:#cbd5e1;margin-top:12px}
+#gvSair{display:flex;align-items:center;gap:12px;background:none;border:none;padding:14px 0 0;font-family:inherit;font-size:15px;font-weight:600;color:#dbeafe;cursor:pointer}
+#gvSair svg{color:#38bdf8}
+#avisoReal{padding:3px 14px;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#b45309;letter-spacing:.4px;background:rgba(4,16,26,.5)}
 #aviso{display:none;padding:6px 14px;font-size:11px;color:#fecaca;background:rgba(127,29,29,.5)}
 /* fita ticker */
-#ticker{overflow:hidden;border-top:1px solid rgba(56,189,248,.14);border-bottom:1px solid rgba(56,189,248,.14);background:rgba(2,10,18,.72);padding:6px 0;white-space:nowrap}
+#ticker{overflow:hidden;border-top:1px solid rgba(56,189,248,.14);border-bottom:1px solid rgba(56,189,248,.14);background:rgba(2,10,18,.72);padding:4px 0;white-space:nowrap}
 #tickerTrilho{display:inline-flex;gap:34px;padding-right:34px;animation:rolar 46s linear infinite;will-change:transform}
 @keyframes rolar{to{transform:translateX(-50%)}}
 .tk{font-size:11.5px;color:#cbd5e1;letter-spacing:.6px}
 .tk b{color:#fff;font-weight:700}
 .tk .sobe{color:#22c55e}.tk .desce{color:#f43f5e}
 /* palco: modulos + nucleo + linhas */
-#palco{position:relative;width:100%;padding:10px 10px 4px;background-image:radial-gradient(rgba(125,211,252,.16) 1px,transparent 1.4px);background-size:44px 44px}
+#palco{position:relative;width:100%;padding:8px 10px 2px;background-image:radial-gradient(rgba(125,211,252,.16) 1px,transparent 1.4px);background-size:44px 44px}
 #linhas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
 #linhas path{fill:none;stroke-width:1.4;opacity:.55;filter:drop-shadow(0 0 3px currentColor)}
 #linhas path.ativa{opacity:1;stroke-width:2.2;stroke-dasharray:5 4;animation:fluxo 1s linear infinite}
 @keyframes fluxo{to{stroke-dashoffset:-9}}
 #linhas circle{filter:drop-shadow(0 0 4px currentColor)}
 .modulos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;position:relative;z-index:2;width:100%}
-.modulo{position:relative;min-width:0;background:rgba(3,15,26,.88);border:1px solid rgba(125,211,252,.14);padding:6px 6px 7px;min-height:74px}
+.modulo{position:relative;min-width:0;background:rgba(3,15,26,.88);border:1px solid rgba(125,211,252,.14);padding:5px 6px 6px;min-height:66px}
 .modulo::before,.modulo::after{content:'';position:absolute;width:13px;height:13px;border-color:var(--c);border-style:solid}
 .modulo::before{top:-1px;left:-1px;border-width:2.5px 0 0 2.5px}
 .modulo::after{bottom:-1px;right:-1px;border-width:0 2.5px 2.5px 0}
-.modulo .nome{color:var(--c);font-size:9.5px;line-height:1.15;font-weight:600;letter-spacing:0;min-height:22px;white-space:normal;overflow:visible;overflow-wrap:break-word}
-.modulo .valor{color:#fff;font-size:11.5px;line-height:1.15;font-weight:800;margin-top:3px;min-height:15px;white-space:normal;overflow:visible;overflow-wrap:anywhere}
-.modulo .sub{color:#7d99b0;font-size:8.5px;line-height:1.25;margin-top:2px;min-height:21px;white-space:normal;overflow:visible;overflow-wrap:break-word}
+.modulo .nome{color:var(--c);font-size:9.5px;line-height:1.15;font-weight:600;letter-spacing:0;min-height:21px;white-space:normal;overflow:visible;overflow-wrap:break-word}
+.modulo .valor{color:#fff;font-size:11.5px;line-height:1.15;font-weight:800;margin-top:2px;min-height:14px;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.modulo .sub{color:#7d99b0;font-size:8.5px;line-height:1.25;margin-top:1px;min-height:20px;white-space:normal;overflow:visible;overflow-wrap:break-word}
 .modulo.posicionado{box-shadow:0 0 16px -2px var(--c),inset 0 0 18px -10px var(--c)}
-#nucleoCaixa{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;padding:6px 0 2px}
-.nucleo{position:relative;width:min(50vw,220px);aspect-ratio:1;margin:0 auto;flex:none}
-@media(max-height:760px){.nucleo{width:min(44vw,196px)}}
-@media(max-height:660px){.nucleo{width:min(38vw,168px)}.modulo{min-height:66px}}
+#nucleoCaixa{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;padding:4px 0 0}
+.nucleo{position:relative;width:min(44vw,188px);aspect-ratio:1;margin:0 auto;flex:none}
+@media(max-height:800px){.nucleo{width:min(40vw,172px)}}
+@media(max-height:700px){.nucleo{width:min(36vw,156px)}.modulo{min-height:62px}}
 .anel{position:absolute;border-radius:50%}
 .anelTicks{inset:0;border:2px dashed rgba(56,189,248,.75);box-shadow:0 0 42px rgba(14,165,233,.5),inset 0 0 42px rgba(14,165,233,.35);animation:girar 26s linear infinite}
 .anelTicks2{inset:5.5%;border:7px dotted rgba(251,191,36,.55);animation:girarRev 34s linear infinite}
@@ -1440,18 +1479,18 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 .nucleo.posicao .centro{border-color:rgba(52,211,153,.85)}
 .nucleo.posicao #nucleoEstado{color:#a7f3d0;text-shadow:0 0 14px rgba(52,211,153,.9)}
 .nucleo.pausado .anel,.nucleo.pausado .centro{animation:none;opacity:.45}
-#climaBtc{font-size:10.5px;color:#8fb3cc;letter-spacing:1px;margin-top:4px}
+#climaBtc{font-size:10px;color:#8fb3cc;letter-spacing:1px;margin-top:2px}
 #climaBtc b{color:#eaf7ff}
 /* barra de sessao */
-#sessao{display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;background:rgba(6,28,42,.72);border-top:1px solid rgba(56,189,248,.18);border-bottom:1px solid rgba(56,189,248,.18);margin-top:6px}
-#sessao .relogio{width:24px;height:24px;border:2.5px solid #38bdf8;border-radius:50%;position:relative;flex:none;box-shadow:0 0 12px rgba(56,189,248,.5)}
+#sessao{display:flex;align-items:center;gap:10px;width:100%;padding:7px 14px;background:rgba(6,28,42,.72);border-top:1px solid rgba(56,189,248,.18);border-bottom:1px solid rgba(56,189,248,.18);margin-top:4px}
+#sessao .relogio{width:20px;height:20px;border:2.5px solid #38bdf8;border-radius:50%;position:relative;flex:none;box-shadow:0 0 12px rgba(56,189,248,.5)}
 #sessao .relogio::before{content:'';position:absolute;left:50%;top:50%;width:2.5px;height:9px;background:#38bdf8;transform:translate(-50%,-100%)}
 #sessao .relogio::after{content:'';position:absolute;left:50%;top:50%;width:7px;height:2.5px;background:#38bdf8;transform:translateY(-50%)}
 #sessaoTexto{font-size:13px;min-width:0;font-weight:600;color:#f1f8fd}
 #sessaoContagem{margin-left:auto;font-size:15px;flex:none;font-weight:700;color:#fff;font-variant-numeric:tabular-nums;letter-spacing:1px}
 /* abas */
 .abas{display:flex;width:100%;border-bottom:1px solid rgba(56,189,248,.18);background:rgba(3,13,22,.6)}
-.aba{flex:1;min-width:0;background:none;border:none;border-bottom:3px solid transparent;padding:10px 4px 8px;font-family:inherit;font-size:13.5px;font-weight:600;color:#8fa9bd;cursor:pointer}
+.aba{flex:1;min-width:0;background:none;border:none;border-bottom:3px solid transparent;padding:8px 4px 6px;font-family:inherit;font-size:13.5px;font-weight:600;color:#8fa9bd;cursor:pointer}
 .aba.ativa{color:#fff;border-bottom-color:#f59e0b}
 .painel{display:none;padding:14px 14px 8px}
 .painel.ativo{display:block}
@@ -1477,7 +1516,7 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 const PAINEL_CORPO = `<body>
 <div id="login">
   <h1>MATRIX<span>GOLD</span></h1>
-  <p>MoneyAI v4.1.3 · acesso restrito</p>
+  <p>MoneyAI v4.1.5 · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1491,13 +1530,58 @@ const PAINEL_CORPO = `<body>
       <div id="saldoValor">US$ —</div>
     </div>
   </div>
-  <div id="menuGaveta">
-    <div class="logo">MATRIX<span>GOLD</span> · MoneyAI v4.1.3</div>
-    <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
-    <div>Placar <b id="menuWl">—</b> · Radar <b id="menuRadar">—</b></div>
-    <div>OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
-  </div>
-  <div id="avisoReal">Travas do REAL ativas · DEMO é o padrão a cada restart.</div>
+  <div id="gavetaFundo" onclick="fecharMenu()"></div>
+  <nav id="menuGaveta" aria-label="menu">
+    <div class="gv-topo">
+      <svg class="gv-logo" width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="4.5" fill="none" stroke="#f59e0b" stroke-width="2.4"/><circle cx="17" cy="17" r="1.8" fill="#f59e0b"/><g stroke-width="1.6"><line x1="17" y1="12.5" x2="17" y2="5" stroke="#38bdf8"/><line x1="20.5" y1="14" x2="26" y2="8.5" stroke="#a78bfa"/><line x1="21.5" y1="17" x2="29" y2="17" stroke="#2dd4bf"/><line x1="20.5" y1="20" x2="26" y2="25.5" stroke="#a3e635"/><line x1="17" y1="21.5" x2="17" y2="29" stroke="#f472b6"/><line x1="13.5" y1="20" x2="8" y2="25.5" stroke="#60a5fa"/><line x1="12.5" y1="17" x2="5" y2="17" stroke="#fbbf24"/><line x1="13.5" y1="14" x2="8" y2="8.5" stroke="#34d399"/></g><circle cx="17" cy="4" r="2.2" fill="#38bdf8"/><circle cx="27" cy="7.5" r="2.2" fill="#a78bfa"/><circle cx="30" cy="17" r="2.2" fill="#2dd4bf"/><circle cx="27" cy="26.5" r="2.2" fill="#a3e635"/><circle cx="17" cy="30" r="2.2" fill="#f472b6"/><circle cx="7" cy="26.5" r="2.2" fill="#60a5fa"/><circle cx="4" cy="17" r="2.2" fill="#fbbf24"/><circle cx="7" cy="7.5" r="2.2" fill="#34d399"/></svg>
+      <div>
+        <div class="gv-marca">MATRIX<span>GOLD</span></div>
+        <div class="gv-versao">MONEYAI v4.1.5</div>
+      </div>
+    </div>
+    <div class="gv-itens">
+      <button class="gv-item" onclick="fecharMenu()">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.8 5.8a9 9 0 0 0 0 12.4M18.2 5.8a9 9 0 0 1 0 12.4"/></svg>
+        <span><span class="gv-titulo">Painel</span><span class="gv-sub" id="gvPainelSub">—</span></span>
+      </button>
+      <button class="gv-item destaque" onclick="fecharMenu()">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+        <span><span class="gv-titulo">Resumo diário</span><span class="gv-sub" id="gvResumoSub">21h · em --:--:--</span></span>
+      </button>
+      <button class="gv-item" onclick="irParaAba('Ordens')">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 5.5 1.4 1.4L7.5 4.3M3.5 11.5l1.4 1.4 2.6-2.6M3.5 17.5l1.4 1.4 2.6-2.6"/></svg>
+        <span><span class="gv-titulo">Ordens</span><span class="gv-sub" id="gvOrdensSub">—</span></span>
+      </button>
+      <button class="gv-item" onclick="irParaAba('Hoje')">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="m7 15 4-5 3 3 5-7"/></svg>
+        <span><span class="gv-titulo">Resultado</span><span class="gv-sub" id="gvResultadoSub">—</span></span>
+      </button>
+      <button class="gv-item" onclick="irParaAba('Atividade')">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 10h16M15.5 15h.01"/></svg>
+        <span><span class="gv-titulo">Gerenciamento</span><span class="gv-sub" id="gvGerencSub">—</span></span>
+      </button>
+      <button class="gv-item" onclick="alternarConfig()">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2.2"/><circle cx="9" cy="16" r="2.2"/></svg>
+        <span><span class="gv-titulo">Configurações</span><span class="gv-sub" id="gvConfigSub">DEMO · radar —</span></span>
+      </button>
+      <div id="gvConfigDetalhe">
+        <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
+        <div>Placar <b id="menuWl">—</b></div>
+        <div>Radar <b id="menuRadar">—</b> · Ciclo <b id="menuCiclo">—</b></div>
+        <div>MoneyAI v4.1.5 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
+      </div>
+    </div>
+    <div class="gv-rodape">
+      <div id="gvRelogio">--:--:--</div>
+      <div id="gvData">—</div>
+      <div id="gvNome">Gleydsön</div>
+      <button id="gvSair" onclick="sair()">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/><path d="m16 8 4 4-4 4M20 12H10"/></svg>
+        Sair
+      </button>
+    </div>
+  </nav>
+  <div id="avisoReal">Travas do REAL ativas · DEMO é o padrão.</div>
   <div id="aviso"></div>
   <div id="ticker"><div id="tickerTrilho"><span class="tk">varredura do radar em andamento…</span></div></div>
 
@@ -1584,7 +1668,7 @@ function entrar(){
     if(!r.ok){ liberar(); alert('Servidor respondeu com erro ' + r.status + ' — tenta de novo em instantes.'); return; }
     localStorage.setItem('mg_token', TOKEN);
     $('login').style.display = 'none';
-    $('app').style.display = 'block';
+    $('app').classList.add('aberto');
     liberar();
     atualizar();
   }).catch(function(e){
@@ -1605,10 +1689,64 @@ function mostrarAba(n){
     $('aba'+a).classList.toggle('ativa', a===n);
     $('painel'+a).classList.toggle('ativo', a===n);
   });
+  var c = $('conteudoAbas'); if(c) c.scrollTop = 0;
 }
 function alternarMenu(){
-  var g = $('menuGaveta');
-  g.style.display = (g.style.display === 'block') ? 'none' : 'block';
+  var aberta = $('menuGaveta').classList.contains('aberta');
+  if(aberta){ fecharMenu(); return; }
+  $('menuGaveta').classList.add('aberta');
+  $('gavetaFundo').classList.add('aberta');
+  pintarRelogioGaveta();
+  if(estado) pintarGaveta(estado);
+}
+function fecharMenu(){
+  $('menuGaveta').classList.remove('aberta');
+  $('gavetaFundo').classList.remove('aberta');
+}
+function irParaAba(n){ fecharMenu(); mostrarAba(n); }
+function alternarConfig(){ $('gvConfigDetalhe').classList.toggle('aberto'); }
+function sair(){
+  localStorage.removeItem('mg_token');
+  TOKEN = '';
+  estado = null;
+  fecharMenu();
+  $('app').classList.remove('aberto');
+  $('token').value = '';
+  $('login').style.display = '';
+}
+function moedaSinal(v){ v = Number(v) || 0; return (v >= 0 ? '+' : '') + moeda(v); }
+function pintarGaveta(s){
+  var painel = $('gvPainelSub');
+  painel.textContent = s.botLigado ? 'ligado' : 'desligado';
+  painel.className = 'gv-sub ' + (s.botLigado ? 'ligado' : 'desligado');
+  var abertas = (s.fichas || []).filter(function(f){ return f.posicao; }).length;
+  $('gvOrdensSub').textContent = abertas + (abertas === 1 ? ' posição aberta' : ' posições abertas') +
+    ' · ' + ((s.wins || 0) + (s.losses || 0)) + ' trades';
+  var pnlDia = (s.dia && s.dia.pnl) || 0;
+  var res = $('gvResultadoSub');
+  res.textContent = moedaSinal(pnlDia) + ' hoje';
+  res.className = 'gv-sub ' + (pnlDia >= 0 ? 'pos' : 'neg');
+  var stakeTotal = (s.fichas || []).reduce(function(a, f){ return a + (Number(f.usdt) || 0); }, 0);
+  var tr = s.travasReal || {};
+  $('gvGerencSub').textContent = 'risco ' + moeda(stakeTotal) + '/ciclo · REAL máx ' +
+    moeda(tr.stakeMax || 1) + '/trade · perda máx ' + moeda(tr.perdaDiaMax || 2) + '/dia';
+  var g = s.gerenciamento || {};
+  $('gvConfigSub').textContent = (s.modoReal ? 'REAL' : 'DEMO') +
+    (g.radarPares ? ' · radar ' + g.radarPares + ' pares' : '');
+  $('menuModo').textContent = s.modoReal ? 'REAL · DINHEIRO DE VERDADE' : 'DEMO · SIMULADO';
+  $('menuCiclos').textContent = s.ciclos;
+  $('menuWl').textContent = s.wins + 'W/' + s.losses + 'L · ' + moeda(s.realizado);
+  $('menuRadar').textContent = g.radarPares ? (g.radarPares + ' pares USDT') : '—';
+  $('menuCiclo').textContent = g.cicloMin ? (g.cicloMin + ' min') : '—';
+}
+function pintarRelogioGaveta(){
+  var rel = $('gvRelogio'), dat = $('gvData');
+  if(!rel || !dat) return;
+  var agora = new Date();
+  rel.textContent = new Intl.DateTimeFormat('pt-BR', { timeZone:'America/Fortaleza',
+    hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false }).format(agora);
+  dat.textContent = new Intl.DateTimeFormat('pt-BR', { timeZone:'America/Fortaleza',
+    weekday:'long', day:'numeric', month:'long' }).format(agora);
 }
 function alternarModo(){ irModo(!(estado && estado.modoReal)); }
 function irModo(real){
@@ -1646,13 +1784,9 @@ function pintarTopo(s){
   var tr = s.travasReal || {};
   $('avisoReal').textContent = tr.killSwitch
     ? '🛑 Kill-switch REAL ativo: perda do dia no limite — compras reais desligadas hoje.'
-    : 'Travas do REAL: stake máx ' + moeda(tr.stakeMax || 1) + '/trade · perda máx ' +
-      moeda(tr.perdaDiaMax || 2) + '/dia · stop na OKX · DEMO é o padrão.';
-  $('menuModo').textContent = s.modoReal ? 'REAL · DINHEIRO DE VERDADE' : 'DEMO · SIMULADO';
-  $('menuCiclos').textContent = s.ciclos;
-  $('menuWl').textContent = s.wins + 'W/' + s.losses + 'L · ' + moeda(s.realizado);
-  var g = s.gerenciamento || {};
-  $('menuRadar').textContent = g.radarPares ? (g.radarPares + ' pares USDT') : '—';
+    : 'Travas REAL: máx ' + moeda(tr.stakeMax || 1) + '/trade · ' +
+      moeda(tr.perdaDiaMax || 2) + '/dia · stop na OKX · DEMO padrão';
+  pintarGaveta(s);
   var bp = $('btnPower');
   bp.className = s.botLigado ? '' : 'off';
   bp.textContent = s.botLigado ? '⏻ DESLIGAR ROBÔ' : '⏻ LIGAR ROBÔ';
@@ -1909,22 +2043,26 @@ function pintarContagem(){
   var falta = alvoSeg - agoraSeg;
   if(falta < 0) falta += 24 * 3600;
   function dois(n){ return (n < 10 ? '0' : '') + n; }
-  el.textContent = dois(Math.floor(falta / 3600)) + ':' + dois(Math.floor(falta % 3600 / 60)) + ':' + dois(falta % 60);
+  var faltaTxt = dois(Math.floor(falta / 3600)) + ':' + dois(Math.floor(falta % 3600 / 60)) + ':' + dois(falta % 60);
+  el.textContent = faltaTxt;
+  var gv = $('gvResumoSub');
+  if(gv) gv.textContent = '21h · em ' + faltaTxt;
 }
 (function(){
   pintarContagem();
-  setInterval(pintarContagem, 1000);
+  pintarRelogioGaveta();
+  setInterval(function(){ pintarContagem(); pintarRelogioGaveta(); }, 1000);
   if(TOKEN){
     fetch('/api/state', { headers: H() }).then(function(r){
       if(r.ok){
         $('login').style.display = 'none';
-        $('app').style.display = 'block';
+        $('app').classList.add('aberto');
         atualizar();
       }
     }).catch(function(){});
   }
 })();
-setInterval(function(){ if(TOKEN && $('app').style.display === 'block') atualizar(); }, 5000);
+setInterval(function(){ if(TOKEN && $('app').classList.contains('aberto')) atualizar(); }, 5000);
 </script></body></html>
 `;
 const PAINEL_HTML = PAINEL_HEAD + PAINEL_CORPO + PAINEL_JSEXT;
