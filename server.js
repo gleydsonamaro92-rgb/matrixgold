@@ -1,5 +1,9 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v3.0.9 "EQUIPE DE IAs" — server.js
+//  MoneyAI v3.0.9.1 "EQUIPE DE IAs" — server.js
+//  v3.0.9.1: CORRECAO DE LOGIN — timeouts nas chamadas a OKX (candles/
+//  preco/tickers), /api/state nunca espera o grafico por mais de 3s e
+//  o login mostra "ENTRANDO..." com erro claro (token x servidor lento).
+//  Estrategias intactas (VULCAN idem).
 //  v3.0.9: MESA NOVA (decisao do Gleydson apos backtest de padroes em
 //  45 dias de velas reais da OKX, 2026-12-27): entram 🔺 TRIANGULO
 //  (triangulo simetrico + volume, unico padrao com expectancy positiva
@@ -421,9 +425,17 @@ function parValido(par) {
 // v3.0.8: candles OHLC completos (pro grafico de velas do painel),
 // com cache curto por par pra nao martelar a OKX a cada refresh de 5s.
 const radarCandles = new Map(); // par -> { t: timestamp, candles: [{t,o,h,l,c}] }
+// v3.0.9.1: fetch com timeout — rede/OKX travada nao pode pendurar o
+// painel (login) nem o ciclo pra sempre.
+async function fetchComTimeout(url, opcoes, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms || 8000);
+  try { return await fetch(url, { ...(opcoes || {}), signal: ctrl.signal }); }
+  finally { clearTimeout(timer); }
+}
 async function fetchCandles(par, bar = '15m', limit = 100) {
   const path = '/api/v5/market/candles?instId=' + par + '&bar=' + bar + '&limit=' + limit;
-  const res = await fetch(OKX.BASE + path);
+  const res = await fetchComTimeout(OKX.BASE + path, null, 8000);
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const json = await res.json();
   if (json.code !== '0' || !Array.isArray(json.data) || json.data.length < 50) {
@@ -439,7 +451,7 @@ async function fetchCloses(par, bar = '15m', limit = 100) {
   return (await fetchCandles(par, bar, limit)).map(c => c.c);
 }
 async function buscarPrecoAtual(par) {
-  const res = await fetch(OKX.BASE + '/api/v5/market/ticker?instId=' + par);
+  const res = await fetchComTimeout(OKX.BASE + '/api/v5/market/ticker?instId=' + par, null, 8000);
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const json = await res.json();
   const last = json && json.data && json.data[0] && Number(json.data[0].last);
@@ -471,7 +483,7 @@ async function enviarOrdemOKX(par, side, qtd) {
 // ---------- RADAR COMPARTILHADO (1 varredura por ciclo para todo o time) ----------
 let radarCloses = new Map();
 async function varrerRadar() {
-  const res = await fetch(OKX.BASE + '/api/v5/market/tickers?instType=SPOT');
+  const res = await fetchComTimeout(OKX.BASE + '/api/v5/market/tickers?instType=SPOT', null, 10000);
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const json = await res.json();
   if (json.code !== '0' || !Array.isArray(json.data)) throw new Error('OKX ' + json.code);
@@ -1001,14 +1013,14 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'MoneyAI v3.0.9 — EQUIPE DE IAs no ar: ' + TIME.map(i => i.emoji + ' ' + i.nome).join(' · '));
+log('INFO', 'MoneyAI v3.0.9.1 — EQUIPE DE IAs no ar: ' + TIME.map(i => i.emoji + ' ' + i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas ✅ — REAL liberado pelo painel' : 'ausentes 🎮 — operando em SIMULADO'));
-log('INFO', 'Mesa v3.0.9: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
+log('INFO', 'Mesa v3.0.9.1: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · VIGIA DE TOPO ' + (CONFIG.VIGIA_TOPO_ATIVO ? 'ligado' : 'desligado'));
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v3.0.9 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v3.0.9.1 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1168,9 +1180,9 @@ body{background:#000;color:#d6dce5;font-family:'Consolas','Courier New',monospac
 const PAINEL_CORPO = `<body>
 <div id="login">
   <h1>MATRIXGOLD</h1>
-  <p>MoneyAI v3.0.9 · acesso restrito</p>
+  <p>MoneyAI v3.0.9.1 · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
-  <button onclick="entrar()">ENTRAR</button>
+  <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
 <div id="app">
   <div id="mt5-top">
@@ -1306,13 +1318,28 @@ function cor(v){ return v>=0 ? 'num-pos' : 'num-neg'; }
 
 function entrar(){
   TOKEN = $('token').value.trim();
-  fetch('/api/state', { headers: H() }).then(function(r){
-    if(!r.ok) throw new Error('401');
+  var btn = $('btnEntrar');
+  if(btn){ btn.disabled = true; btn.textContent = 'ENTRANDO...'; }
+  function liberar(){ if(btn){ btn.disabled = false; btn.textContent = 'ENTRAR'; } }
+  var ctrl = ('AbortController' in window) ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 15000) : null;
+  var opcoes = { headers: H() };
+  if(ctrl) opcoes.signal = ctrl.signal;
+  fetch('/api/state', opcoes).then(function(r){
+    if(timer) clearTimeout(timer);
+    if(r.status === 401){ liberar(); alert('Token invalido — confere a senha (API_TOKEN da Render).'); return; }
+    if(!r.ok){ liberar(); alert('Servidor respondeu com erro ' + r.status + ' — tenta de novo em instantes.'); return; }
     localStorage.setItem('mg_token', TOKEN);
     $('login').style.display = 'none';
     $('app').style.display = 'block';
+    liberar();
     atualizar();
-  }).catch(function(){ alert('Token invalido'); });
+  }).catch(function(e){
+    if(timer) clearTimeout(timer);
+    liberar();
+    if(e && e.name === 'AbortError') alert('Servidor demorou demais pra responder (15s). Ele pode estar acordando — espera uns segundos e tenta de novo.');
+    else alert('Sem resposta do servidor — confere a internet e tenta de novo.');
+  });
 }
 function power(){
   fetch('/api/power', { method:'POST',
@@ -1545,7 +1572,11 @@ function pintarRadar(lista){
   $('corpoRadar').innerHTML = html || '<tr><td colspan="9">varredura em andamento…</td></tr>';
 }
 function atualizar(){
-  fetch('/api/state' + (parGrafico ? '?par=' + encodeURIComponent(parGrafico) : ''), { headers: H() }).then(function(r){ return r.ok ? r.json() : null; }).then(function(s){
+  var ctrlA = ('AbortController' in window) ? new AbortController() : null;
+  var timerA = ctrlA ? setTimeout(function(){ ctrlA.abort(); }, 10000) : null;
+  var opA = { headers: H() }; if(ctrlA) opA.signal = ctrlA.signal;
+  fetch('/api/state' + (parGrafico ? '?par=' + encodeURIComponent(parGrafico) : ''), opA).then(function(r){ return r.ok ? r.json() : null; }).then(function(s){
+    if(timerA) clearTimeout(timerA);
     if(!s) return;
     estado = s;
     pintarTopo(s);
@@ -1603,8 +1634,16 @@ async function dadosDoGrafico(parPedido) {
   let par = (parPedido && /^[A-Z0-9]+-USDT$/.test(parPedido)) ? parPedido : opcoes[0];
   let cache = radarCandles.get(par);
   if (!cache || Date.now() - cache.t > 60000) {
-    try { await fetchCandles(par); cache = radarCandles.get(par); }
-    catch (e) { /* sem candles: painel mostra aviso, resto funciona */ }
+    // v3.0.9.1: grafico nao pode travar o /api/state (era o bug do login
+    // pendurado). Espera no maximo 3s; depois devolve cache velho/vazio
+    // e a busca continua em segundo plano pra proxima chamada.
+    try {
+      await Promise.race([
+        fetchCandles(par).catch(() => {}),
+        new Promise(r => setTimeout(r, 3000)),
+      ]);
+      cache = radarCandles.get(par);
+    } catch (e) { /* sem candles: painel mostra aviso, resto funciona */ }
   }
   const todos = cache ? cache.candles : [];
   const candles = todos.slice(-60);
