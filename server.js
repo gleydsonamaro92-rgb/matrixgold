@@ -1,5 +1,8 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v3.0.9.2 "EQUIPE DE IAs" — server.js
+//  MoneyAI v3.0.9.3 "EQUIPE DE IAs" — server.js
+//  v3.0.9.3: CORRECAO URGENTE — SyntaxError no JS do painel (aspas
+//  dos chips do grafico) matava o script inteiro e o login nem
+//  executava. Chips agora usam data-par/this.dataset.par.
 //  v3.0.9.2: LOGIN LEVE (/api/login so confere token) + cache de
 //  padroes por vela fechada + timeout em TODOS os fetches externos.
 //  v3.0.9.1: CORRECAO DE LOGIN — timeouts nas chamadas a OKX (candles/
@@ -1040,14 +1043,14 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'MoneyAI v3.0.9.2 — EQUIPE DE IAs no ar: ' + TIME.map(i => i.emoji + ' ' + i.nome).join(' · '));
+log('INFO', 'MoneyAI v3.0.9.3 — EQUIPE DE IAs no ar: ' + TIME.map(i => i.emoji + ' ' + i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas ✅ — REAL liberado pelo painel' : 'ausentes 🎮 — operando em SIMULADO'));
-log('INFO', 'Mesa v3.0.9.2: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
+log('INFO', 'Mesa v3.0.9.3: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · VIGIA DE TOPO ' + (CONFIG.VIGIA_TOPO_ATIVO ? 'ligado' : 'desligado'));
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v3.0.9.2 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v3.0.9.3 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1207,7 +1210,7 @@ body{background:#000;color:#d6dce5;font-family:'Consolas','Courier New',monospac
 const PAINEL_CORPO = `<body>
 <div id="login">
   <h1>MATRIXGOLD</h1>
-  <p>MoneyAI v3.0.9.2 · acesso restrito</p>
+  <p>MoneyAI v3.0.9.3 · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1509,8 +1512,11 @@ function pintarGrafico(s){
   var g = s.grafico || {};
   var chips = '';
   (g.opcoes || []).forEach(function(p){
+    // v3.0.9.3: data-par + this.dataset.par — sem aspas aninhadas no
+    // onclick gerado (o \\' dentro do template literal do servidor
+    // virava ' no JS servido e quebrava o script inteiro do painel).
     chips += '<button class="chip-par' + (p === g.par ? ' ativo' : '') +
-             '" onclick="escolherPar(\'' + p + '\')">' + esc(p) + '</button>';
+             '" data-par="' + esc(p) + '" onclick="escolherPar(this.dataset.par)">' + esc(p) + '</button>';
   });
   $('graficoPares').innerHTML = chips;
   var cs = g.candles || [];
