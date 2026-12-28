@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v3.0.9.1 "EQUIPE DE IAs" — server.js
+//  MoneyAI v3.0.9.2 "EQUIPE DE IAs" — server.js
+//  v3.0.9.2: LOGIN LEVE (/api/login so confere token) + cache de
+//  padroes por vela fechada + timeout em TODOS os fetches externos.
 //  v3.0.9.1: CORRECAO DE LOGIN — timeouts nas chamadas a OKX (candles/
 //  preco/tickers), /api/state nunca espera o grafico por mais de 3s e
 //  o login mostra "ENTRANDO..." com erro claro (token x servidor lento).
@@ -398,14 +400,38 @@ function notaDeSaida(ia, closes) {
   if (ia.nome === 'FALCON') return notaPermanenciaFalcon(closes);
   return metricasDe(closes)[ia.metrica];
 }
-function metricasDe(closes, candles) {
+// v3.0.9.2: cache dos detectores por par + timestamp da ultima vela
+// FECHADA. O sinal de padrao so muda quando uma vela de 15m fecha, entao
+// recalcular no mesmo ciclo/refresh e desperdicio. Matematica identica
+// a do backtest — so o resultado e reaproveitado entre IAs e ciclos.
+const cachePadroes = new Map(); // par -> { tFechada, triangulo, bandeira, fundoDuplo, vigiaTopo }
+function padroesDoPar(par, candles) {
+  const tFechada = (Array.isArray(candles) && candles.length >= 2)
+    ? candles[candles.length - 2].t : null;
+  if (par && tFechada != null) {
+    const c = cachePadroes.get(par);
+    if (c && c.tFechada === tFechada) return c;
+  }
+  const r = { tFechada,
+              triangulo: scorePadrao(candles, detectaTrianguloSimetrico),
+              bandeira: scorePadrao(candles, detectaBullFlag),
+              fundoDuplo: scorePadrao(candles, detectaFundoDuplo),
+              vigiaTopo: detectaTopoDuplo(candles) };
+  if (par && tFechada != null) {
+    if (cachePadroes.size > 200) cachePadroes.clear();
+    cachePadroes.set(par, r);
+  }
+  return r;
+}
+function metricasDe(closes, candles, par) {
+  const pad = padroesDoPar(par, candles);
   return { score: calcularScore(closes),
            vulcan: calcularScoreVulcan(closes),
            falcon: calcularScoreFalcon(closes),
            // v3.0.9: padroes precisam das velas OHLC + volume
-           triangulo: scorePadrao(candles, detectaTrianguloSimetrico),
-           bandeira: scorePadrao(candles, detectaBullFlag),
-           fundoDuplo: scorePadrao(candles, detectaFundoDuplo) };
+           triangulo: pad.triangulo,
+           bandeira: pad.bandeira,
+           fundoDuplo: pad.fundoDuplo };
 }
 
 // ---------- OKX ----------
@@ -461,7 +487,7 @@ async function buscarPrecoAtual(par) {
 async function okxRequest(method, path, body = '') {
   const ts = new Date().toISOString();
   const sign = crypto.createHmac('sha256', OKX.SECRET).update(ts + method + path + body).digest('base64');
-  const res = await fetch(OKX.BASE + path, {
+  const res = await fetchComTimeout(OKX.BASE + path, {
     method,
     headers: {
       'OK-ACCESS-KEY': OKX.KEY, 'OK-ACCESS-SIGN': sign,
@@ -469,7 +495,7 @@ async function okxRequest(method, path, body = '') {
       'Content-Type': 'application/json',
     },
     body: body || undefined,
-  });
+  }, 10000);
   const json = await res.json().catch(() => ({}));
   if (json.code !== '0') throw new Error('OKX ordem: ' + (json.msg || json.code));
   return json;
@@ -498,17 +524,18 @@ async function varrerRadar() {
       const candles = await fetchCandles(t.instId); // v3.0.9: OHLC+volume p/ padroes
       const closes = candles.map(c => c.c);
       radarCloses.set(t.instId, closes);
-      const m = metricasDe(closes, candles);
+      const m = metricasDe(closes, candles, t.instId); // v3.0.9.2: com cache por vela
       const bid = Number(t.bidPx), ask = Number(t.askPx);
       const nCl = closes.length;
       achados.push({ par: t.instId, preco: closes[nCl - 1],
                      // v3.0.8: variacao da ultima hora (4 velas de 15m) pro porteiro
                      variacao1h: nCl >= 5 ? ((closes[nCl - 1] - closes[nCl - 5]) / closes[nCl - 5]) * 100 : null,
                      rsi: calcularRSI(closes), ...m,
-                     vigiaTopo: detectaTopoDuplo(candles), // v3.0.9 👁️
+                     vigiaTopo: padroesDoPar(t.instId, candles).vigiaTopo, // v3.0.9 👁️ (cache v3.0.9.2)
                      volume24h: Number(t.volCcy24h) || 0,
                      spreadPct: (bid > 0 && ask > 0)
                        ? ((ask - bid) / ((ask + bid) / 2)) * 100 : null });
+      await new Promise(r => setImmediate(r)); // v3.0.9.2: cede o event loop (login/painel respondem no meio do ciclo)
       await new Promise(r => setTimeout(r, 120));
     } catch (e) { /* moeda sem dados: pula */ }
   }
@@ -669,11 +696,11 @@ async function salvarEstado() {
   try {
     const foto = JSON.stringify(fotoDoEstado());
     if (TEM_UPSTASH) {
-      const r = await fetch(ESTADO.url + '/set/' + encodeURIComponent(ESTADO.chave), {
+      const r = await fetchComTimeout(ESTADO.url + '/set/' + encodeURIComponent(ESTADO.chave), {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + ESTADO.token },
         body: foto,
-      });
+      }, 8000);
       if (!r.ok) throw new Error('Upstash HTTP ' + r.status);
     } else {
       fs.writeFileSync(ESTADO.arquivo, foto);
@@ -689,9 +716,9 @@ async function carregarEstado() {
   try {
     let bruto = null;
     if (TEM_UPSTASH) {
-      const r = await fetch(ESTADO.url + '/get/' + encodeURIComponent(ESTADO.chave), {
+      const r = await fetchComTimeout(ESTADO.url + '/get/' + encodeURIComponent(ESTADO.chave), {
         headers: { Authorization: 'Bearer ' + ESTADO.token },
-      });
+      }, 8000);
       if (!r.ok) throw new Error('Upstash HTTP ' + r.status);
       const json = await r.json();
       bruto = json && json.result;
@@ -1013,14 +1040,14 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'MoneyAI v3.0.9.1 — EQUIPE DE IAs no ar: ' + TIME.map(i => i.emoji + ' ' + i.nome).join(' · '));
+log('INFO', 'MoneyAI v3.0.9.2 — EQUIPE DE IAs no ar: ' + TIME.map(i => i.emoji + ' ' + i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas ✅ — REAL liberado pelo painel' : 'ausentes 🎮 — operando em SIMULADO'));
-log('INFO', 'Mesa v3.0.9.1: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
+log('INFO', 'Mesa v3.0.9.2: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · VIGIA DE TOPO ' + (CONFIG.VIGIA_TOPO_ATIVO ? 'ligado' : 'desligado'));
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v3.0.9.1 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v3.0.9.2 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1180,7 +1207,7 @@ body{background:#000;color:#d6dce5;font-family:'Consolas','Courier New',monospac
 const PAINEL_CORPO = `<body>
 <div id="login">
   <h1>MATRIXGOLD</h1>
-  <p>MoneyAI v3.0.9.1 · acesso restrito</p>
+  <p>MoneyAI v3.0.9.2 · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1321,11 +1348,14 @@ function entrar(){
   var btn = $('btnEntrar');
   if(btn){ btn.disabled = true; btn.textContent = 'ENTRANDO...'; }
   function liberar(){ if(btn){ btn.disabled = false; btn.textContent = 'ENTRAR'; } }
+  // v3.0.9.2: primeiro o /api/login (leve, so confere a senha). Se a
+  // senha estiver certa, entra na hora — o estado/grafico carrega
+  // depois pelo atualizar(), sem segurar a porta.
   var ctrl = ('AbortController' in window) ? new AbortController() : null;
-  var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 15000) : null;
+  var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 10000) : null;
   var opcoes = { headers: H() };
   if(ctrl) opcoes.signal = ctrl.signal;
-  fetch('/api/state', opcoes).then(function(r){
+  fetch('/api/login', opcoes).then(function(r){
     if(timer) clearTimeout(timer);
     if(r.status === 401){ liberar(); alert('Token invalido — confere a senha (API_TOKEN da Render).'); return; }
     if(!r.ok){ liberar(); alert('Servidor respondeu com erro ' + r.status + ' — tenta de novo em instantes.'); return; }
@@ -1337,7 +1367,7 @@ function entrar(){
   }).catch(function(e){
     if(timer) clearTimeout(timer);
     liberar();
-    if(e && e.name === 'AbortError') alert('Servidor demorou demais pra responder (15s). Ele pode estar acordando — espera uns segundos e tenta de novo.');
+    if(e && e.name === 'AbortError') alert('Servidor demorou demais pra responder (10s). Ele pode estar acordando — espera uns segundos e tenta de novo.');
     else alert('Sem resposta do servidor — confere a internet e tenta de novo.');
   });
 }
@@ -1672,6 +1702,14 @@ const server = http.createServer(async (req, res) => {
       res.end(PAINEL_HTML);
       return;
     }
+    // v3.0.9.2: LOGIN LEVE — so confere o token e responde na hora,
+    // sem montar estado/grafico. Senha certa entra mesmo se o ciclo ou
+    // a OKX estiverem lentos; o /api/state carrega depois, com timeout.
+    if (rota === '/api/login') {
+      if (!autorizado(req)) { mandarJSON(res, 401, { ok: false, erro: 'token invalido' }); return; }
+      mandarJSON(res, 200, { ok: true });
+      return;
+    }
     if (!autorizado(req)) { mandarJSON(res, 401, { erro: 'token invalido' }); return; }
 
     if (rota === '/api/state' && req.method === 'GET') {
@@ -1751,14 +1789,14 @@ async function notificar(msg) {
   if (!TEM_ZAP && !TEM_TG) return;
   if (TEM_ZAP) {
     try {
-      const r = await fetch('https://api.callmebot.com/whatsapp.php?phone=' + ZAP_FONE +
+      const r = await fetchComTimeout('https://api.callmebot.com/whatsapp.php?phone=' + ZAP_FONE +
         '&text=' + encodeURIComponent('🤖 MoneyAI · ' + msg) + '&apikey=' + ZAP_KEY);
       if (!r.ok) log('AVISO', 'WhatsApp respondeu HTTP ' + r.status);
     } catch (e) { log('AVISO', 'WhatsApp falhou: ' + e.message); }
   }
   if (TEM_TG) {
     try {
-      const r = await fetch('https://api.telegram.org/bot' + TG_TOKEN + '/sendMessage', {
+      const r = await fetchComTimeout('https://api.telegram.org/bot' + TG_TOKEN + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: TG_CHAT, text: '🤖 MoneyAI · ' + msg })
       });
