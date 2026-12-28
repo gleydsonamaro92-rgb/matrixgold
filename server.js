@@ -1,5 +1,9 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v4.1.0 — server.js
+//  MoneyAI v4.1.1 — server.js
+//  v4.1.1: AJUSTE VISUAL — nucleo menor (~56% da largura) e bem
+//  no meio como na foto de referencia, container centralizado,
+//  grade de modulos sem overflow horizontal em tela de celular.
+//  Motor/travas/estrategias intocados.
 //  v4.1.0: TRAVAS DO MODO REAL — saldo real no painel, instrumentos
 //  OKX (lotSz/minSz/tickSz) com arredondamento, conferencia de saldo,
 //  fill real + quantidade vendavel, stop algo descansando na OKX,
@@ -1284,14 +1288,14 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'MoneyAI v4.1.0 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'MoneyAI v4.1.1 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — travas do REAL ativas (stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT, perda dia max ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT, stop algo na OKX); DEMO continua padrao' : 'ausentes — operando em DEMO (SIMULADO)'));
-log('INFO', 'Estrategias v4.1.0: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
+log('INFO', 'Estrategias v4.1.1: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · VIGIA DE TOPO ' + (CONFIG.VIGIA_TOPO_ATIVO ? 'ligado' : 'desligado'));
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v4.1.0 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.1.1 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1352,12 +1356,13 @@ function fichaDoTime(ia) {
 }
 
 // ─── GANCHO DO PAINEL: a ENTREGA 4 (CSS skin MT5) cola IMEDIATAMENTE abaixo disto ───
-// ═══ MoneyAI v4.1.0 — PAINEL FIEL A FOTO (modulos + nucleo) ═══
-const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v4.1.0</title>
+// ═══ MoneyAI v4.1.1 — PAINEL FIEL A FOTO (modulos + nucleo) ═══
+const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v4.1.1</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0}
-body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,#02070d 100%);color:#e6f2fa;font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;font-size:14px;max-width:580px;margin:0 auto;min-height:100vh;padding-bottom:118px}
+html,body{margin:0;padding:0;width:100%;max-width:100%;overflow-x:hidden}
+body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,#02070d 100%);color:#e6f2fa;font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;font-size:14px;min-height:100vh;padding-bottom:118px}
+#app{width:100%;max-width:580px;margin:0 auto;overflow-x:hidden}
 #login{background:rgba(6,24,38,.92);border:1px solid rgba(56,189,248,.4);border-radius:8px;padding:34px 28px;max-width:400px;margin:90px 16px;text-align:center;box-shadow:0 0 60px rgba(34,211,238,.2)}
 @media(min-width:440px){#login{margin:90px auto}}
 #login h1{color:#fff;letter-spacing:5px;font-size:22px;margin:0 0 4px}
@@ -1367,6 +1372,7 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #login button{margin-top:12px;width:100%;padding:14px;background:linear-gradient(180deg,#fbbf24,#f59e0b);color:#1a1002;border:none;font-family:inherit;font-weight:900;letter-spacing:2px;cursor:pointer;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
 #login button:disabled{opacity:.6}
 #app{display:none}
+#app.aberto{display:block}
 /* topo fino igual a foto */
 #topo{display:flex;align-items:center;gap:14px;padding:14px 16px 12px;background:rgba(4,16,26,.65)}
 #btnMenu{background:none;border:none;color:#38bdf8;font-size:22px;cursor:pointer;padding:2px 4px;line-height:1}
@@ -1393,33 +1399,33 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 .tk b{color:#fff;font-weight:700}
 .tk .sobe{color:#22c55e}.tk .desce{color:#f43f5e}
 /* palco: modulos + nucleo + linhas */
-#palco{position:relative;padding:16px 12px 6px;background-image:radial-gradient(rgba(125,211,252,.16) 1px,transparent 1.4px);background-size:44px 44px}
+#palco{position:relative;width:100%;padding:16px 10px 6px;background-image:radial-gradient(rgba(125,211,252,.16) 1px,transparent 1.4px);background-size:44px 44px}
 #linhas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
 #linhas path{fill:none;stroke-width:1.4;opacity:.55;filter:drop-shadow(0 0 3px currentColor)}
 #linhas path.ativa{opacity:1;stroke-width:2.2;stroke-dasharray:5 4;animation:fluxo 1s linear infinite}
 @keyframes fluxo{to{stroke-dashoffset:-9}}
 #linhas circle{filter:drop-shadow(0 0 4px currentColor)}
-.modulos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;position:relative;z-index:2}
-.modulo{position:relative;background:rgba(3,15,26,.88);border:1px solid rgba(125,211,252,.14);padding:9px 9px 10px;min-height:62px}
+.modulos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;position:relative;z-index:2;width:100%}
+.modulo{position:relative;min-width:0;background:rgba(3,15,26,.88);border:1px solid rgba(125,211,252,.14);padding:9px 8px 10px;min-height:62px}
 .modulo::before,.modulo::after{content:'';position:absolute;width:13px;height:13px;border-color:var(--c);border-style:solid}
 .modulo::before{top:-1px;left:-1px;border-width:2.5px 0 0 2.5px}
 .modulo::after{bottom:-1px;right:-1px;border-width:0 2.5px 2.5px 0}
-.modulo .nome{color:var(--c);font-size:12.5px;font-weight:600;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.modulo .nome{color:var(--c);font-size:12px;font-weight:600;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .modulo .valor{color:#fff;font-size:14.5px;font-weight:800;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .modulo .sub{color:#7d99b0;font-size:10px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .modulo.posicionado{box-shadow:0 0 16px -2px var(--c),inset 0 0 18px -10px var(--c)}
-#nucleoCaixa{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;padding:8px 0 2px}
-.nucleo{position:relative;width:min(66vw,300px);height:min(66vw,300px)}
+#nucleoCaixa{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;padding:10px 0 2px}
+.nucleo{position:relative;width:min(56vw,244px);aspect-ratio:1;margin:0 auto;flex:none}
 .anel{position:absolute;border-radius:50%}
 .anelTicks{inset:0;border:2px dashed rgba(56,189,248,.75);box-shadow:0 0 42px rgba(14,165,233,.5),inset 0 0 42px rgba(14,165,233,.35);animation:girar 26s linear infinite}
-.anelTicks2{inset:13px;border:7px dotted rgba(251,191,36,.55);animation:girarRev 34s linear infinite}
-.anelFino{inset:30px;border:1.5px solid rgba(34,211,238,.8);box-shadow:0 0 26px rgba(34,211,238,.55),inset 0 0 30px rgba(34,211,238,.3);animation:girar 18s linear infinite}
-.anelFino2{inset:44px;border:1px dashed rgba(125,211,252,.5);animation:girarRev 22s linear infinite}
+.anelTicks2{inset:5.5%;border:7px dotted rgba(251,191,36,.55);animation:girarRev 34s linear infinite}
+.anelFino{inset:12.5%;border:1.5px solid rgba(34,211,238,.8);box-shadow:0 0 26px rgba(34,211,238,.55),inset 0 0 30px rgba(34,211,238,.3);animation:girar 18s linear infinite}
+.anelFino2{inset:18.5%;border:1px dashed rgba(125,211,252,.5);animation:girarRev 22s linear infinite}
 @keyframes girar{to{transform:rotate(360deg)}}
 @keyframes girarRev{to{transform:rotate(-360deg)}}
-.centro{position:absolute;inset:56px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#0c3d5c 0%,#06283f 52%,#03141f 100%);border:1px solid rgba(56,189,248,.65);box-shadow:inset 0 0 44px rgba(14,165,233,.45),0 0 34px rgba(14,165,233,.4);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px;animation:pulso 2.8s ease-in-out infinite;background-image:radial-gradient(rgba(186,230,253,.5) 1px,transparent 1.6px),radial-gradient(rgba(56,189,248,.35) 1px,transparent 1.6px);background-size:34px 34px,22px 22px;background-position:4px 8px,14px 2px}
+.centro{position:absolute;inset:23%;border-radius:50%;background:radial-gradient(circle at 50% 40%,#0c3d5c 0%,#06283f 52%,#03141f 100%);border:1px solid rgba(56,189,248,.65);box-shadow:inset 0 0 44px rgba(14,165,233,.45),0 0 34px rgba(14,165,233,.4);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px;animation:pulso 2.8s ease-in-out infinite;background-image:radial-gradient(rgba(186,230,253,.5) 1px,transparent 1.6px),radial-gradient(rgba(56,189,248,.35) 1px,transparent 1.6px);background-size:34px 34px,22px 22px;background-position:4px 8px,14px 2px}
 @keyframes pulso{50%{box-shadow:inset 0 0 54px rgba(14,165,233,.65),0 0 48px rgba(14,165,233,.6)}}
-#nucleoEstado{font-weight:800;letter-spacing:2.5px;font-size:clamp(15px,4.6vw,20px);color:#fff;text-shadow:0 0 14px rgba(56,189,248,.9)}
+#nucleoEstado{font-weight:800;letter-spacing:2px;font-size:clamp(13px,4vw,18px);color:#fff;text-shadow:0 0 14px rgba(56,189,248,.9)}
 #nucleoDetalhe{font-size:10.5px;color:#9fc6de;margin-top:6px;line-height:1.55;word-break:break-word}
 .nucleo.posicao .centro{border-color:rgba(52,211,153,.85)}
 .nucleo.posicao #nucleoEstado{color:#a7f3d0;text-shadow:0 0 14px rgba(52,211,153,.9)}
@@ -1427,15 +1433,15 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #climaBtc{font-size:11.5px;color:#8fb3cc;letter-spacing:1px;margin-top:4px}
 #climaBtc b{color:#eaf7ff}
 /* barra de sessao */
-#sessao{display:flex;align-items:center;gap:12px;padding:15px 16px;background:rgba(6,28,42,.72);border-top:1px solid rgba(56,189,248,.18);border-bottom:1px solid rgba(56,189,248,.18);margin-top:10px}
+#sessao{display:flex;align-items:center;gap:12px;width:100%;padding:15px 16px;background:rgba(6,28,42,.72);border-top:1px solid rgba(56,189,248,.18);border-bottom:1px solid rgba(56,189,248,.18);margin-top:10px}
 #sessao .relogio{width:30px;height:30px;border:2.5px solid #38bdf8;border-radius:50%;position:relative;flex:none;box-shadow:0 0 12px rgba(56,189,248,.5)}
 #sessao .relogio::before{content:'';position:absolute;left:50%;top:50%;width:2.5px;height:9px;background:#38bdf8;transform:translate(-50%,-100%)}
 #sessao .relogio::after{content:'';position:absolute;left:50%;top:50%;width:7px;height:2.5px;background:#38bdf8;transform:translateY(-50%)}
-#sessaoTexto{font-size:16.5px;font-weight:600;color:#f1f8fd}
-#sessaoContagem{margin-left:auto;font-size:19px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums;letter-spacing:1px}
+#sessaoTexto{font-size:15.5px;min-width:0;font-weight:600;color:#f1f8fd}
+#sessaoContagem{margin-left:auto;font-size:18px;flex:none;font-weight:700;color:#fff;font-variant-numeric:tabular-nums;letter-spacing:1px}
 /* abas */
-.abas{display:flex;border-bottom:1px solid rgba(56,189,248,.18);background:rgba(3,13,22,.6)}
-.aba{flex:1;background:none;border:none;border-bottom:3px solid transparent;padding:15px 4px 12px;font-family:inherit;font-size:16px;font-weight:600;color:#8fa9bd;cursor:pointer}
+.abas{display:flex;width:100%;border-bottom:1px solid rgba(56,189,248,.18);background:rgba(3,13,22,.6)}
+.aba{flex:1;min-width:0;background:none;border:none;border-bottom:3px solid transparent;padding:15px 4px 12px;font-family:inherit;font-size:16px;font-weight:600;color:#8fa9bd;cursor:pointer}
 .aba.ativa{color:#fff;border-bottom-color:#f59e0b}
 .painel{display:none;padding:20px 16px 8px}
 .painel.ativo{display:block}
@@ -1461,7 +1467,7 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 const PAINEL_CORPO = `<body>
 <div id="login">
   <h1>MATRIX<span>GOLD</span></h1>
-  <p>MoneyAI v4.1.0 · acesso restrito</p>
+  <p>MoneyAI v4.1.1 · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1476,7 +1482,7 @@ const PAINEL_CORPO = `<body>
     </div>
   </div>
   <div id="menuGaveta">
-    <div class="logo">MATRIX<span>GOLD</span> · MoneyAI v4.1.0</div>
+    <div class="logo">MATRIX<span>GOLD</span> · MoneyAI v4.1.1</div>
     <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
     <div>Placar <b id="menuWl">—</b> · Radar <b id="menuRadar">—</b></div>
     <div>OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
@@ -1721,8 +1727,8 @@ function pintarLinhas(s){
     // ponto na borda do nucleo, na direcao do modulo
     var dx = x - 50, dy = (mod.cima ? -1 : 1);
     var dist = Math.sqrt(dx * dx + 900);
-    var xNuc = 50 + dx / dist * 21;
-    var yNuc = 50 + dy * 30 / dist * 21;
+    var xNuc = 50 + dx / dist * 17;
+    var yNuc = 50 + dy * 30 / dist * 17;
     var caminho = 'M ' + x + ' ' + yMod + ' L ' + x + ' ' + yMeio + ' L ' + xNuc.toFixed(1) + ' ' + yNuc.toFixed(1);
     svg += '<path d="' + caminho + '" stroke="' + mod.cor + '" color="' + mod.cor + '"' +
       (d.ativa ? ' class="ativa"' : '') + ' vector-effect="non-scaling-stroke"/>';
