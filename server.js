@@ -1,5 +1,17 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v3.0.9.3 "EQUIPE DE IAs" — server.js
+//  MoneyAI v4.0.0 — server.js
+//  v4.0.0: REDESIGN COMPLETO do painel no estilo do video que o
+//  Gleydson mandou (nucleo circular ANALISANDO com aneis, fundo
+//  azul-marinho, cards arredondados, ciano/verde) — SEM mesa
+//  pixel-art e SEM bichinhos. Identidade propria MoneyAI/MATRIXGOLD
+//  (nada copiado do robo do video). O que zerou foi o visual: motor,
+//  estrategias (MATRIX fundo duplo, VULCAN intacta, FALCON,
+//  TRIANGULO, BANDEIRA, VIGIA, PORTEIRO, trailing, cooldown),
+//  memoria Upstash, placar e Telegram sem versao PRESERVADOS.
+//  Sem binarias, sem gale/martingale. DEMO (simulado) e o padrao;
+//  REAL continua bloqueado pelas travas conhecidas (arredondamento/
+//  tamanho minimo OKX + stop na corretora) — aviso no painel e log.
+//  Meta do dia opcional: META_DIA_USDT no Environment (0 = desligada).
 //  v3.0.9.3: CORRECAO URGENTE — SyntaxError no JS do painel (aspas
 //  dos chips do grafico) matava o script inteiro e o login nem
 //  executava. Chips agora usam data-par/this.dataset.par.
@@ -107,6 +119,8 @@ const CONFIG = {
   // backtestado — por isso so veta entrada, nunca forca venda.
   // VIGIA_TOPO_ATIVO=0 desliga.
   VIGIA_TOPO_ATIVO: process.env.VIGIA_TOPO_ATIVO !== '0',
+  // v4.0.0: meta do dia exibida no painel (0 = desligada, so visual)
+  META_DIA_USDT: Number(process.env.META_DIA_USDT || 0),
 };
 
 const OKX = {
@@ -1043,14 +1057,14 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'MoneyAI v3.0.9.3 — EQUIPE DE IAs no ar: ' + TIME.map(i => i.emoji + ' ' + i.nome).join(' · '));
-log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas ✅ — REAL liberado pelo painel' : 'ausentes 🎮 — operando em SIMULADO'));
-log('INFO', 'Mesa v3.0.9.3: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
+log('INFO', 'MoneyAI v4.0.0 — painel novo (nucleo ANALISANDO) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — ATENCAO: REAL ainda sem travas de ordem (arredondamento/minimo/stop na corretora), nao ativar' : 'ausentes — operando em DEMO (SIMULADO)'));
+log('INFO', 'Estrategias v4.0.0: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · VIGIA DE TOPO ' + (CONFIG.VIGIA_TOPO_ATIVO ? 'ligado' : 'desligado'));
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v3.0.9.3 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.0.0 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1104,203 +1118,187 @@ function fichaDoTime(ia) {
   return { nome: ia.nome, emoji: ia.emoji, missao: ia.missao, pausado: ia.pausado,
            desligada: ia.nome === 'MATRIX' && !CONFIG.MATRIX_ATIVA, // v3.0.9
            notaPlacar: ia.nome === 'MATRIX' ? 'placar mistura era antiga (nota) + fundo duplo' : null,
-           posicao: pos, wins: ia.wins, losses: ia.losses,
+           posicao: pos, wins: ia.wins, losses: ia.losses, take: ia.take, stop: ia.stop, metrica: ia.metrica,
            lossesSeguidos: ia.lossesSeguidos, usdt: ia.usdt,
            stats: estatisticas(ia.nome),
            realizado: Number(ia.realizado.toFixed(6)) };
 }
 
 // ─── GANCHO DO PAINEL: a ENTREGA 4 (CSS skin MT5) cola IMEDIATAMENTE abaixo disto ───
-// ═══ MoneyAI v3.0 — ENTREGA 4 de 6 — PAINEL: CSS (skin MT5, Parte 3-B) ═══
-const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v3</title>
+// ═══ MoneyAI v4.0.0 — PAINEL NOVO (núcleo ANALISANDO, sem mesa/bichinhos) ═══
+// Estilo inspirado no vídeo que o Gleydson mandou (fundo azul-marinho,
+// núcleo circular brilhante com anéis, cards arredondados, ciano/verde),
+// identidade própria MoneyAI/MATRIXGOLD. Motor e estratégias intactos.
+const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v4</title>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
-body{background:#000;color:#d6dce5;font-family:'Consolas','Courier New',monospace;font-size:13px;padding:14px;max-width:1100px;margin:0 auto}
-#login{background:#16181d;border:1px solid #3a3f4b;border-radius:4px;padding:26px;max-width:420px;margin:90px auto;text-align:center;box-shadow:inset 0 1px 0 #2a2f3a}
-#login h1{color:#f7b32b;letter-spacing:4px;font-size:20px;margin:0 0 4px}
-#login p{color:#8b93a3;font-size:11px;margin:0 0 14px}
-#login input{width:100%;padding:10px;background:#0d0f13;border:1px solid #3a3f4b;border-radius:3px;color:#fff;font-family:inherit;font-size:13px}
-#login button{margin-top:10px;width:100%;padding:10px;background:#2e7fd6;color:#fff;border:none;border-radius:3px;font-family:inherit;font-weight:700;letter-spacing:1px;cursor:pointer}
+body{background:radial-gradient(1100px 600px at 50% -10%,#0b2a4a 0%,#06182e 45%,#030b16 100%);color:#dcebf7;font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;font-size:14px;padding:16px;max-width:1120px;margin:0 auto;min-height:100vh}
+#login{background:rgba(10,32,56,.85);border:1px solid rgba(45,212,191,.35);border-radius:20px;padding:34px 28px;max-width:420px;margin:90px auto;text-align:center;box-shadow:0 0 60px rgba(34,211,238,.18)}
+#login h1{color:#eaf7ff;letter-spacing:5px;font-size:22px;margin:0 0 4px}
+#login h1 span{color:#2dd4bf}
+#login p{color:#8fb3cc;font-size:12px;margin:0 0 16px}
+#login input{width:100%;padding:13px;background:#04101f;border:1px solid rgba(125,211,252,.35);border-radius:12px;color:#fff;font-family:inherit;font-size:14px;text-align:center}
+#login button{margin-top:12px;width:100%;padding:13px;background:linear-gradient(90deg,#0891b2,#2dd4bf);color:#03202b;border:none;border-radius:12px;font-family:inherit;font-weight:800;letter-spacing:2px;cursor:pointer}
+#login button:disabled{opacity:.6}
 #app{display:none}
-#mt5-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#16181d;border:1px solid #3a3f4b;border-radius:4px;padding:9px 14px;margin-bottom:10px;box-shadow:inset 0 1px 0 #2a2f3a}
-#mt5-top .logo{font-weight:800;letter-spacing:3px;color:#f7b32b;font-size:14px}
-.mt5-chip{font-size:11px;letter-spacing:1px;color:#8b93a3}
-.mt5-chip b{color:#fff}
-.mt5-sep{width:1px;height:22px;background:#3a3f4b}
-.mt5-toggle{display:flex;border:1px solid #3a3f4b;border-radius:3px;overflow:hidden}
-.mt5-btn{padding:7px 20px;font-size:12px;font-weight:700;letter-spacing:1px;border:none;cursor:pointer;background:#23272f;color:#9aa2b1;font-family:inherit;transition:filter .15s}
-.mt5-btn:hover{filter:brightness(1.25)}
-.mt5-btn.ativo-demo{background:#2e7fd6;color:#fff;box-shadow:inset 0 1px 0 #5a9ee0}
-.mt5-btn.ativo-real{background:#d63a3a;color:#fff;box-shadow:inset 0 1px 0 #f07a7a}
-.mt5-led{width:10px;height:10px;border-radius:50%;background:#39b54a;box-shadow:0 0 7px #39b54a;flex:none}
-.mt5-led.real{background:#ff3b30;box-shadow:0 0 7px #ff3b30;animation:pisca 1s infinite}
+.card{background:rgba(9,30,52,.78);border:1px solid rgba(125,211,252,.18);border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+#topo{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{font-weight:900;letter-spacing:4px;color:#eaf7ff;font-size:17px}
+.logo span{color:#2dd4bf}
+.led{width:11px;height:11px;border-radius:50%;background:#34d399;box-shadow:0 0 10px #34d399;flex:none}
+.led.real{background:#f87171;box-shadow:0 0 10px #f87171;animation:pisca 1s infinite}
 @keyframes pisca{50%{opacity:.35}}
-.mt5-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-bottom:12px}
-.ia-card{background:#16181d;border:1px solid #3a3f4b;border-radius:4px;padding:12px;box-shadow:inset 0 1px 0 #2a2f3a}
-.ia-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #2a2f3a;padding-bottom:8px;margin-bottom:8px}
-.ia-nome{font-weight:800;letter-spacing:1px;font-size:13px}
-.ia-status{font-size:10px;letter-spacing:1px;padding:3px 8px;border-radius:2px;font-weight:700}
-.ia-status.cacando{background:#173a5e;color:#7db8ff}
-.ia-status.posicionado{background:#14432a;color:#57d979}
-.ia-status.pausado{background:#4a3512;color:#f7b32b}
-.ia-status.aposentada{background:#2a2f3a;color:#8b93a3}
-.ia-grid{font-size:12px;line-height:1.7;color:#9aa2b1}
-.ia-grid b{color:#fff}
-.abas{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
-.aba{background:#16181d;border:1px solid #3a3f4b;border-radius:4px 4px 0 0;padding:8px 18px;cursor:pointer;font-family:inherit;font-size:12px;letter-spacing:1px;color:#8b93a3;font-weight:700}
-.aba.ativa{background:#23272f;color:#f7b32b;border-color:#f7b32b}
-.painel{background:#16181d;border:1px solid #3a3f4b;border-radius:4px;padding:14px;margin-bottom:12px;overflow-x:auto}
-.painel.oculto{display:none}
-.tabela{width:100%;border-collapse:collapse;font-size:12px}
-.tabela th{background:#23272f;color:#8b93a3;text-align:left;padding:7px 9px;border:1px solid #2a2f3a;letter-spacing:1px;font-size:11px}
-.tabela td{padding:6px 9px;border:1px solid #2a2f3a;color:#9aa2b1}
-.tabela tr:nth-child(even) td{background:#12141a}
-.num-pos{color:#57d979}
-.num-neg{color:#f07a7a}
-.grade-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
-.campo{background:#12141a;border:1px solid #2a2f3a;border-radius:3px;padding:10px}
-.campo .rotulo{font-size:10px;letter-spacing:2px;color:#8b93a3}
-.campo .valor{font-size:18px;font-weight:800;color:#fff;margin-top:4px}
-#btnPower{padding:7px 16px;font-size:12px;font-weight:700;letter-spacing:1px;border:none;border-radius:3px;cursor:pointer;font-family:inherit}
-#btnPower.on{background:#39b54a;color:#0d0f13}
-#btnPower.off{background:#d63a3a;color:#fff}
-#aviso{display:none;background:#4a3512;color:#f7b32b;border:1px solid #f7b32b;border-radius:3px;padding:8px 12px;font-size:11px;margin-bottom:10px}
+.chip{font-size:11px;letter-spacing:1px;color:#8fb3cc}
+.chip b{color:#fff}
+.toggle{display:flex;border:1px solid rgba(125,211,252,.35);border-radius:999px;overflow:hidden}
+.toggle button{padding:8px 20px;font-size:12px;font-weight:800;letter-spacing:1px;border:none;cursor:pointer;background:transparent;color:#8fb3cc;font-family:inherit}
+.toggle button.ativo-demo{background:linear-gradient(90deg,#0284c7,#22d3ee);color:#03202b}
+.toggle button.ativo-real{background:#dc2626;color:#fff}
+#btnPower{margin-left:auto;padding:12px 26px;font-size:13px;font-weight:900;letter-spacing:2px;border:none;border-radius:999px;cursor:pointer;font-family:inherit}
+#btnPower.on{background:linear-gradient(90deg,#059669,#34d399);color:#022c1e;box-shadow:0 0 24px rgba(52,211,153,.45)}
+#btnPower.off{background:#7f1d1d;color:#fecaca}
+#aviso{display:none;background:rgba(127,29,29,.5);color:#fecaca;border:1px solid #f87171;border-radius:14px;padding:10px 14px;font-size:12px;margin-bottom:14px}
+#avisoReal{background:rgba(120,83,9,.35);color:#fde68a;border:1px solid rgba(251,191,36,.5);border-radius:14px;padding:10px 14px;font-size:12px;margin-bottom:14px;line-height:1.6}
+.hero{display:grid;grid-template-columns:1fr 320px;gap:14px;align-items:stretch}
+@media(max-width:820px){.hero{grid-template-columns:1fr}}
+.nucleo-caixa{text-align:center;padding:26px 16px 20px;position:relative;overflow:hidden}
+.nucleo{position:relative;width:230px;height:230px;margin:6px auto 14px}
+.anel{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(34,211,238,.55);box-shadow:0 0 34px rgba(34,211,238,.35),inset 0 0 34px rgba(34,211,238,.22);animation:girar 14s linear infinite}
+.anel::before,.anel::after{content:'';position:absolute;width:12px;height:12px;border-radius:50%;background:#2dd4bf;box-shadow:0 0 14px #2dd4bf}
+.anel::before{top:-6px;left:50%}
+.anel::after{bottom:-6px;left:50%;background:#22d3ee;box-shadow:0 0 14px #22d3ee}
+.anel2{inset:26px;border-color:rgba(45,212,191,.45);border-style:dashed;animation:girarRev 20s linear infinite}
+.anel3{inset:52px;border-color:rgba(163,230,53,.4);animation:girar 9s linear infinite}
+@keyframes girar{to{transform:rotate(360deg)}}
+@keyframes girarRev{to{transform:rotate(-360deg)}}
+.centro{position:absolute;inset:74px;border-radius:50%;background:radial-gradient(circle at 50% 38%,#164e63 0%,#082f49 55%,#041c2e 100%);border:1px solid rgba(45,212,191,.6);display:flex;flex-direction:column;align-items:center;justify-content:center;animation:pulso 2.6s ease-in-out infinite;padding:8px}
+@keyframes pulso{50%{box-shadow:0 0 44px rgba(45,212,191,.55)}}
+#nucleoEstado{font-weight:900;letter-spacing:3px;font-size:15px;color:#a5f3fc}
+#nucleoDetalhe{font-size:11px;color:#8fb3cc;margin-top:5px;line-height:1.5;word-break:break-word}
+.nucleo.posicao .centro{border-color:#34d399}
+.nucleo.posicao #nucleoEstado{color:#6ee7b7}
+.nucleo.pausado .anel,.nucleo.pausado .anel2,.nucleo.pausado .anel3,.nucleo.pausado .centro{animation:none;opacity:.45}
+#climaBtc{font-size:12px;color:#8fb3cc;letter-spacing:1px}
+#climaBtc b{color:#eaf7ff}
+.titulo-card{font-size:11px;font-weight:900;letter-spacing:3px;color:#7dd3fc;margin:0 0 12px}
+.grande{font-size:30px;font-weight:900;color:#fff}
+.num-pos{color:#34d399}
+.num-neg{color:#fb7185}
+.linha{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid rgba(125,211,252,.1);font-size:13px;color:#a9c6dc}
+.linha:last-child{border-bottom:none}
+.linha b{color:#fff;text-align:right}
+.barra-meta{height:10px;background:#04101f;border-radius:999px;overflow:hidden;margin:10px 0 4px;border:1px solid rgba(125,211,252,.2)}
+.barra-meta div{height:100%;width:0;background:linear-gradient(90deg,#0891b2,#34d399);border-radius:999px;transition:width .6s}
+.grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.estrategia .cab{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.estrategia .nome{font-weight:900;letter-spacing:1px;color:#eaf7ff;font-size:14px}
+.status{font-size:10px;font-weight:900;letter-spacing:1px;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.status.cacando{background:rgba(2,132,199,.3);color:#7dd3fc}
+.status.posicionado{background:rgba(5,150,105,.35);color:#6ee7b7}
+.status.pausado{background:rgba(217,119,6,.3);color:#fcd34d}
+.status.desligada{background:rgba(100,116,139,.3);color:#94a3b8}
+.desc{font-size:12px;color:#8fb3cc;line-height:1.6;min-height:38px}
+#graficoCaixa{background:#020617;border:1px solid rgba(125,211,252,.18);border-radius:16px;padding:12px}
+#graficoRotulo{font-size:12px;letter-spacing:1px;color:#fff;margin-bottom:8px;font-weight:800}
+#graficoPares{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.chip-par{background:rgba(9,30,52,.9);border:1px solid rgba(125,211,252,.3);color:#a9c6dc;border-radius:999px;padding:5px 14px;font-family:inherit;font-size:11px;cursor:pointer}
+.chip-par.ativo{background:#A3E635;color:#000;border-color:#A3E635;font-weight:900}
+#graficoCandles{width:100%;height:260px;display:block}
+#graficoLegenda{font-size:11px;color:#8fb3cc;margin-top:6px}
+.abas{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.aba{background:rgba(9,30,52,.78);border:1px solid rgba(125,211,252,.2);border-radius:999px;padding:9px 20px;cursor:pointer;font-family:inherit;font-size:12px;letter-spacing:1px;color:#8fb3cc;font-weight:800}
+.aba.ativa{background:linear-gradient(90deg,#0284c7,#2dd4bf);color:#03202b;border-color:transparent}
+.painel{display:none;overflow-x:auto}
+.painel.ativo{display:block}
+.tabela{width:100%;border-collapse:collapse;font-size:12px;min-width:640px}
+.tabela th{color:#7dd3fc;text-align:left;padding:8px 10px;border-bottom:1px solid rgba(125,211,252,.25);letter-spacing:1px;font-size:11px}
+.tabela td{padding:7px 10px;border-bottom:1px solid rgba(125,211,252,.08);color:#a9c6dc}
+.grade-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.campo{background:rgba(4,16,31,.7);border:1px solid rgba(125,211,252,.14);border-radius:14px;padding:12px}
+.campo .rotulo{font-size:10px;letter-spacing:2px;color:#8fb3cc}
+.campo .valor{font-size:18px;font-weight:900;color:#fff;margin-top:5px;word-break:break-word}
+.rodape{text-align:center;font-size:11px;letter-spacing:2px;color:#5b7d99;padding:6px 0 14px}
 ::-webkit-scrollbar{width:10px;height:10px}
-::-webkit-scrollbar-thumb{background:#2a2f3a;border-radius:5px}
-::-webkit-scrollbar-track{background:#0d0f13}
-
-/* v3.0.5 — mesa pixel-art das IAs */
-#mesa{background:linear-gradient(#0a0a12 0 46%,#10101c 46% 47%,#16121f 47% 100%);border:1px solid #3a3f4b;border-radius:6px;padding:12px;margin-bottom:12px;overflow:hidden}
-#mesaTopo{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-#mesaTitulo{font-weight:800;letter-spacing:2px;color:#f7b32b;font-size:12px}
-#mesaClima{font-size:11px;color:#8b93a3}
-#graficoCaixa{background:#000;border:1px solid #2a2f3a;border-radius:6px;padding:8px;margin:0 auto 12px;max-width:760px}
-#graficoRotulo{font-size:11px;letter-spacing:1px;color:#fff;margin-bottom:4px;font-weight:700}
-#graficoMesa{width:100%;height:240px;display:block}
-#graficoPares{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
-.chip-par{background:#16181d;border:1px solid #3a3f4b;color:#9aa2b1;border-radius:12px;padding:4px 12px;font-family:inherit;font-size:11px;cursor:pointer}
-.chip-par.ativo{background:#A3E635;color:#000;border-color:#A3E635;font-weight:800}
-#graficoLegenda{font-size:10px;color:#8b93a3;margin-top:4px}
-.mesa-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
-.posto{text-align:center;position:relative;padding-top:16px}
-.bolha{display:inline-block;background:#0d0f13;border:1px solid #3a3f4b;border-radius:8px;padding:2px 8px;font-size:10px;letter-spacing:1px;color:#9aa2b1;min-height:16px;max-width:96%}
-.posto.posicionada .bolha{border-color:#39b54a;color:#57d979}
-.posto.pausada .bolha{border-color:#f7b32b;color:#f7b32b}
-.posto.vetou .bolha{border-color:#d63a3a;color:#f07a7a}
-.monitores{display:flex;justify-content:center;gap:4px;margin:8px 0 2px}
-.monitor{width:44px;height:30px;background:#0b0e1a;border:2px solid #3a3f4b;border-radius:3px;position:relative;overflow:hidden}
-.monitor::after{content:'';position:absolute;left:3px;right:3px;top:14px;height:2px;background:#39b54a;box-shadow:0 -5px 0 -1px #2e7fd6,0 5px 0 -1px #f7b32b;opacity:.75;animation:tela 3s infinite}
-@keyframes tela{50%{opacity:.35}}
-.tampo{height:8px;background:#3a2f28;border-radius:2px;margin:0 12px;box-shadow:0 3px 0 #241c17}
-.bicho{width:46px;height:40px;margin:6px auto 0;border-radius:12px 12px 8px 8px;position:relative;animation:bob 2.6s ease-in-out infinite;image-rendering:pixelated}
-.bicho::before{content:'';position:absolute;left:9px;top:13px;width:7px;height:9px;background:#0d0f13;border-radius:2px;box-shadow:21px 0 0 #0d0f13}
-.bicho::after{content:'';position:absolute;left:17px;top:27px;width:12px;height:3px;background:#0d0f13;border-radius:2px;opacity:.65}
-@keyframes bob{50%{transform:translateY(-3px)}}
-.posto.pausada .bicho{animation:none;filter:grayscale(.7) brightness(.75)}
-.bicho-matrix{background:#8fd0ff}.bicho-vulcan{background:#ff9d6b}.bicho-falcon{background:#ffe08a}.bicho-porteiro{background:#b8f0c0}.bicho-triangulo{background:#a3e635}.bicho-bandeira{background:#f9a8d4}.bicho-vigia{background:#c4b5fd}
-.chapeu{position:absolute;top:-9px;left:50%;transform:translateX(-50%);font-size:15px}
-.placa{margin-top:6px;font-weight:800;letter-spacing:2px;font-size:11px}
-.placa-matrix{color:#8fd0ff}.placa-vulcan{color:#ff9d6b}.placa-falcon{color:#ffe08a}.placa-porteiro{color:#b8f0c0}.placa-triangulo{color:#a3e635}.placa-bandeira{color:#f9a8d4}.placa-vigia{color:#c4b5fd}
-.cadeira{width:30px;height:6px;background:#16181d;border-radius:3px;margin:3px auto 0}
-#mesaRodape{text-align:center;font-size:10px;letter-spacing:2px;color:#57d979;margin-top:12px}
+::-webkit-scrollbar-thumb{background:#164e63;border-radius:5px}
+::-webkit-scrollbar-track{background:#04101f}
 </style></head>`;
-// ─── FIM DA ENTREGA 4 de 6 · A ENTREGA 5 (HTML do painel) cola IMEDIATAMENTE abaixo ───
-// ═══ MoneyAI v3.0 — ENTREGA 5 de 6 — PAINEL: HTML (Parte 3-C) ═══
 const PAINEL_CORPO = `<body>
 <div id="login">
-  <h1>MATRIXGOLD</h1>
-  <p>MoneyAI v3.0.9.3 · acesso restrito</p>
+  <h1>MATRIX<span>GOLD</span></h1>
+  <p>MoneyAI v4.0.0 · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
 <div id="app">
-  <div id="mt5-top">
-    <span class="logo">MATRIXGOLD</span>
-    <span class="mt5-led" id="mt5Led"></span>
-    <span class="mt5-chip" id="mt5Modo">MODO SIMULADO</span>
-    <div class="mt5-toggle">
-      <button class="mt5-btn" id="btnDemo" onclick="irModo(false)">DEMO</button>
-      <button class="mt5-btn" id="btnReal" onclick="irModo(true)">REAL</button>
+  <div class="card" id="topo">
+    <span class="logo">MATRIX<span>GOLD</span></span>
+    <span class="led" id="ledModo"></span>
+    <span class="chip" id="rotuloModo">DEMO · SIMULADO</span>
+    <div class="toggle">
+      <button id="btnDemo" onclick="irModo(false)">DEMO</button>
+      <button id="btnReal" onclick="irModo(true)">REAL</button>
     </div>
-    <span class="mt5-sep"></span>
-    <span class="mt5-chip">CICLOS <b id="mt5Ciclos">—</b></span>
-    <span class="mt5-chip">W/L <b id="mt5Wl">—</b></span>
-    <span class="mt5-chip">P&amp;L <b id="mt5Pnl">—</b></span>
-    <button id="btnPower" class="on" style="margin-left:auto" onclick="power()">—</button>
+    <span class="chip">CICLOS <b id="topoCiclos">—</b></span>
+    <span class="chip">W/L <b id="topoWl">—</b></span>
+    <span class="chip">P&amp;L <b id="topoPnl">—</b></span>
+    <button id="btnPower" class="on" onclick="power()">—</button>
   </div>
-  <div id="mesa">
-    <div id="mesaTopo"><span id="mesaTitulo">🖥️ MESA AO VIVO</span><span id="mesaClima">clima do BTC: —</span></div>
-    <div id="graficoCaixa"><div id="graficoRotulo">CANDLES 15m</div><div id="graficoPares"></div><canvas id="graficoMesa" width="720" height="240"></canvas><div id="graficoLegenda">▲ entrada da IA · ▼ saída (verde-limão = lucro, rosa = prejuízo) · linhas: EMA9 laranja · EMA21 azul</div></div>
-    <div class="mesa-grid">
-    <div class="posto" id="posto-MATRIX">
-      <span class="bolha" id="bolha-MATRIX">…</span>
-      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
-      <div class="tampo"></div>
-      <div class="bicho bicho-matrix"><span class="chapeu">🧮</span></div>
-      <div class="cadeira"></div>
-      <div class="placa placa-matrix">MATRIX · FUNDO DUPLO</div>
-    </div>
-    <div class="posto" id="posto-VULCAN">
-      <span class="bolha" id="bolha-VULCAN">…</span>
-      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
-      <div class="tampo"></div>
-      <div class="bicho bicho-vulcan"><span class="chapeu">🔥</span></div>
-      <div class="cadeira"></div>
-      <div class="placa placa-vulcan">VULCAN</div>
-    </div>
-    <div class="posto" id="posto-FALCON">
-      <span class="bolha" id="bolha-FALCON">…</span>
-      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
-      <div class="tampo"></div>
-      <div class="bicho bicho-falcon"><span class="chapeu">🦅</span></div>
-      <div class="cadeira"></div>
-      <div class="placa placa-falcon">FALCON</div>
-    </div>
-    <div class="posto" id="posto-TRIANGULO">
-      <span class="bolha" id="bolha-TRIANGULO">…</span>
-      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
-      <div class="tampo"></div>
-      <div class="bicho bicho-triangulo"><span class="chapeu">🔺</span></div>
-      <div class="cadeira"></div>
-      <div class="placa placa-triangulo">TRIÂNGULO</div>
-    </div>
-    <div class="posto" id="posto-BANDEIRA">
-      <span class="bolha" id="bolha-BANDEIRA">…</span>
-      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
-      <div class="tampo"></div>
-      <div class="bicho bicho-bandeira"><span class="chapeu">🏳️</span></div>
-      <div class="cadeira"></div>
-      <div class="placa placa-bandeira">BANDEIRA</div>
-    </div>
-    <div class="posto" id="posto-VIGIA">
-      <span class="bolha" id="bolha-VIGIA">…</span>
-      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
-      <div class="tampo"></div>
-      <div class="bicho bicho-vigia"><span class="chapeu">👁️</span></div>
-      <div class="cadeira"></div>
-      <div class="placa placa-vigia">VIGIA DE TOPO</div>
-    </div>
-    <div class="posto" id="posto-PORTEIRO">
-      <span class="bolha" id="bolha-PORTEIRO">…</span>
-      <div class="monitores"><div class="monitor"></div><div class="monitor"></div></div>
-      <div class="tampo"></div>
-      <div class="bicho bicho-porteiro"><span class="chapeu">🚪</span></div>
-      <div class="cadeira"></div>
-      <div class="placa placa-porteiro">PORTEIRO</div>
-    </div>
-    </div>
-    <div id="mesaRodape">DESK AO VIVO · SIMULADO</div>
-  </div>
-  <div class="mt5-cards" id="mt5Cards"></div>
   <div id="aviso"></div>
+  <div id="avisoReal">MODO REAL ainda não está liberado para operar: faltam as travas de ordem da OKX (arredondamento/tamanho mínimo e stop na corretora). Por enquanto o robô roda em DEMO (simulado), sem dinheiro real.</div>
+
+  <div class="hero">
+    <div class="card nucleo-caixa">
+      <div class="nucleo" id="nucleo">
+        <div class="anel"></div><div class="anel anel2"></div><div class="anel anel3"></div>
+        <div class="centro"><div id="nucleoEstado">ANALISANDO</div><div id="nucleoDetalhe">varredura em andamento…</div></div>
+      </div>
+      <div id="climaBtc">clima do BTC (1h): <b>—</b></div>
+    </div>
+    <div>
+      <div class="card">
+        <p class="titulo-card">RESULTADO DO DIA</p>
+        <div class="grande" id="diaPnl">—</div>
+        <div class="barra-meta" id="barraMetaCaixa" style="display:none"><div id="barraMeta"></div></div>
+        <div class="linha"><span>Meta do dia</span><b id="diaMeta">desligada</b></div>
+        <div class="linha"><span>Wins / Losses hoje</span><b id="diaWl">—</b></div>
+        <div class="linha"><span>Posições abertas</span><b id="diaPosicoes">—</b></div>
+      </div>
+      <div class="card">
+        <p class="titulo-card">SESSÕES</p>
+        <div class="linha"><span>Resumo diário (Telegram)</span><b>21h · Fortaleza</b></div>
+        <div class="linha"><span>Ciclo de varredura</span><b id="sessaoCiclo">—</b></div>
+        <div class="linha"><span>Radar</span><b id="sessaoRadar">—</b></div>
+        <div class="linha"><span>Último ciclo</span><b id="sessaoUltimo">—</b></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="titulo-card" style="margin:4px 2px 10px">CATÁLOGO DE PADRÕES</p>
+  <div class="grade" id="catalogo"></div>
+
+  <div class="card" style="margin-top:14px">
+    <p class="titulo-card">GRÁFICO · CANDLES 15m</p>
+    <div id="graficoCaixa">
+      <div id="graficoRotulo">—</div>
+      <div id="graficoPares"></div>
+      <canvas id="graficoCandles" width="720" height="260"></canvas>
+      <div id="graficoLegenda">▲ entrada · ▼ saída (verde-limão = lucro, rosa = prejuízo) · EMA9 laranja · EMA21 ciano</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <p class="titulo-card">GERENCIAMENTO</p>
+    <div id="gerenciamento"></div>
+  </div>
+
   <div class="abas">
     <button class="aba ativa" id="abaResumo" onclick="mostrarAba('Resumo')">RESUMO</button>
     <button class="aba" id="abaRadar" onclick="mostrarAba('Radar')">RADAR</button>
     <button class="aba" id="abaHist" onclick="mostrarAba('Hist')">HISTÓRICO</button>
     <button class="aba" id="abaLogs" onclick="mostrarAba('Logs')">LOGS</button>
   </div>
-  <div class="painel" id="painelResumo">
+  <div class="card painel ativo" id="painelResumo">
     <div class="grade-resumo">
       <div class="campo"><div class="rotulo">STATUS</div><div class="valor" id="campoStatus">—</div></div>
       <div class="campo"><div class="rotulo">MODO</div><div class="valor" id="campoModo">—</div></div>
@@ -1314,46 +1312,45 @@ const PAINEL_CORPO = `<body>
       <div class="campo"><div class="rotulo">DRAWDOWN MÁX</div><div class="valor" id="campoDrawdown">—</div></div>
     </div>
   </div>
-  <div class="painel oculto" id="painelRadar">
+  <div class="card painel" id="painelRadar">
     <table class="tabela">
-      <thead><tr><th>PAR</th><th>PREÇO</th><th>🧮 MATRIX</th><th>🔥 VULCAN</th><th>🦅 FALCON</th><th>🔺 TRIÂNGULO</th><th>🏳️ BANDEIRA</th><th>👁️ TOPO</th><th>RSI</th></tr></thead>
+      <thead><tr><th>PAR</th><th>PREÇO</th><th>FUNDO DUPLO</th><th>PÂNICO</th><th>CRUZAMENTO EMA</th><th>TRIÂNGULO</th><th>BANDEIRA</th><th>TOPO DUPLO</th><th>RSI</th></tr></thead>
       <tbody id="corpoRadar"></tbody>
     </table>
   </div>
-  <div class="painel oculto" id="painelHist">
+  <div class="card painel" id="painelHist">
     <table class="tabela">
-      <thead><tr><th>HORA</th><th>IA</th><th>TIPO</th><th>PAR</th><th>PREÇO</th><th>MOTIVO</th><th>TOPO</th><th>P&amp;L</th></tr></thead>
+      <thead><tr><th>HORA</th><th>ESTRATÉGIA</th><th>TIPO</th><th>PAR</th><th>PREÇO</th><th>MOTIVO</th><th>TOPO</th><th>P&amp;L</th></tr></thead>
       <tbody id="corpoHist"></tbody>
     </table>
   </div>
-  <div class="painel oculto" id="painelLogs">
+  <div class="card painel" id="painelLogs">
     <table class="tabela">
       <thead><tr><th>HORA</th><th>NÍVEL</th><th>MENSAGEM</th></tr></thead>
       <tbody id="corpoLogs"></tbody>
     </table>
   </div>
+  <div class="rodape" id="rodape">MONEYAI · OKX SPOT · DEMO</div>
 </div>`;
-// ─── FIM DA ENTREGA 5 de 6 · A ENTREGA 6 (JS + servidor/rotas) cola IMEDIATAMENTE abaixo ───
-// ═══ MoneyAI v3.0 — ENTREGA 6 de 6 — JS do painel + servidor e rotas (Parte 3-D) ═══
 const PAINEL_JSEXT = `<script>
 var TOKEN = localStorage.getItem('mg_token') || '';
 var estado = null;
-var parGrafico = ''; // v3.0.8: par escolhido no grafico ('' = automatico)
+var parGrafico = '';
 function $(id){ return document.getElementById(id); }
 function H(){ return { Authorization: TOKEN }; }
-function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function fmt(v){ v = Number(v); if(!isFinite(v)) return '--'; if(v>=1000) return v.toFixed(2); if(v>=1) return v.toFixed(4); return v.toFixed(6); }
 function sinal(v){ return (v>=0?'+':''); }
 function cor(v){ return v>=0 ? 'num-pos' : 'num-neg'; }
+var NOMES = { MATRIX:'FUNDO DUPLO', VULCAN:'PÂNICO / REPIQUE', FALCON:'CRUZAMENTO EMA9/21', TRIANGULO:'TRIÂNGULO SIMÉTRICO', BANDEIRA:'BANDEIRA ALTISTA' };
+function nomeLimpo(n){ return NOMES[n] || n; }
 
 function entrar(){
   TOKEN = $('token').value.trim();
   var btn = $('btnEntrar');
   if(btn){ btn.disabled = true; btn.textContent = 'ENTRANDO...'; }
   function liberar(){ if(btn){ btn.disabled = false; btn.textContent = 'ENTRAR'; } }
-  // v3.0.9.2: primeiro o /api/login (leve, so confere a senha). Se a
-  // senha estiver certa, entra na hora — o estado/grafico carrega
-  // depois pelo atualizar(), sem segurar a porta.
+  // Login leve: /api/login so confere a senha; o estado carrega depois.
   var ctrl = ('AbortController' in window) ? new AbortController() : null;
   var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 10000) : null;
   var opcoes = { headers: H() };
@@ -1383,12 +1380,12 @@ function power(){
 function mostrarAba(n){
   ['Resumo','Radar','Hist','Logs'].forEach(function(a){
     $('aba'+a).classList.toggle('ativa', a===n);
-    $('painel'+a).classList.toggle('oculto', a!==n);
+    $('painel'+a).classList.toggle('ativo', a===n);
   });
 }
 function irModo(real){
   if(estado && estado.modoReal === real) return;
-  if(real && !confirm('ATIVAR MODO REAL?\\n\\nDaqui pra frente cada compra usa DINHEIRO DE VERDADE na OKX.\\nConfirmar?')) return;
+  if(real && !confirm('MODO REAL ainda nao esta liberado: faltam as travas de ordem da OKX (arredondamento/tamanho minimo e stop na corretora). Continuar mesmo assim?')) return;
   var h = { 'Content-Type':'application/json', Authorization: TOKEN };
   fetch('/api/modo', { method:'POST', headers:h, body: JSON.stringify({ real: real }) })
     .then(function(r){ return r.json(); })
@@ -1407,23 +1404,126 @@ function irModo(real){
     });
 }
 function pintarTopo(s){
-  $('mt5Led').className = 'mt5-led' + (s.modoReal ? ' real' : '');
-  $('mt5Modo').textContent = s.modoReal ? 'REAL · DINHEIRO DE VERDADE' : 'MODO SIMULADO';
+  $('ledModo').className = 'led' + (s.modoReal ? ' real' : '');
+  $('rotuloModo').textContent = s.modoReal ? 'REAL · DINHEIRO DE VERDADE' : 'DEMO · SIMULADO';
   $('btnDemo').classList.toggle('ativo-demo', !s.modoReal);
   $('btnReal').classList.toggle('ativo-real', !!s.modoReal);
-  $('mt5Ciclos').textContent = s.ciclos;
-  $('mt5Wl').textContent = s.wins + 'W/' + s.losses + 'L';
-  $('mt5Pnl').textContent = sinal(s.realizado) + Number(s.realizado).toFixed(2);
+  $('topoCiclos').textContent = s.ciclos;
+  $('topoWl').textContent = s.wins + 'W/' + s.losses + 'L';
+  $('topoPnl').textContent = sinal(s.realizado) + Number(s.realizado).toFixed(2);
   var bp = $('btnPower');
   bp.className = s.botLigado ? 'on' : 'off';
-  bp.textContent = s.botLigado ? 'LIGADO' : 'DESLIGADO';
+  bp.textContent = s.botLigado ? 'DESLIGAR ROBÔ' : 'LIGAR ROBÔ';
   var av = $('aviso');
   if(s.modoReal){ av.style.display='block'; av.textContent='MODO REAL ATIVO — operando com dinheiro de verdade.'; }
   else av.style.display='none';
+  $('rodape').textContent = 'MONEYAI · OKX SPOT · ' + (s.modoReal ? 'REAL' : 'DEMO') + ' · CICLO ' + s.ciclos;
+}
+function pintarNucleo(s){
+  var abertas = (s.fichas || []).filter(function(f){ return f.posicao; });
+  var nuc = $('nucleo');
+  if(!s.botLigado){
+    nuc.className = 'nucleo pausado';
+    $('nucleoEstado').textContent = 'PAUSADO';
+    $('nucleoDetalhe').textContent = 'robô desligado pelo painel';
+  } else if(abertas.length){
+    nuc.className = 'nucleo posicao';
+    $('nucleoEstado').textContent = 'EM POSIÇÃO';
+    $('nucleoDetalhe').textContent = abertas.map(function(f){
+      return nomeLimpo(f.nome) + ' · ' + f.posicao.par + ' ' + sinal(f.posicao.varPct) + Number(f.posicao.varPct).toFixed(2) + '%';
+    }).join('  |  ');
+  } else {
+    nuc.className = 'nucleo';
+    $('nucleoEstado').textContent = 'ANALISANDO';
+    $('nucleoDetalhe').textContent = s.melhor
+      ? ('melhor oportunidade: ' + s.melhor.par + ' · nota ' + s.melhor.score)
+      : 'varredura do radar em andamento…';
+  }
+  var pv = s.porteiro || {};
+  $('climaBtc').innerHTML = 'clima do BTC (1h): <b>' +
+    (pv.btc1h == null ? '—' : sinal(pv.btc1h) + Number(pv.btc1h).toFixed(2) + '%') + '</b>';
+  var dia = s.dia || {};
+  var dp = $('diaPnl');
+  dp.textContent = sinal(dia.pnl || 0) + Number(dia.pnl || 0).toFixed(4) + ' USDT';
+  dp.className = 'grande ' + cor(dia.pnl || 0);
+  $('diaWl').textContent = (dia.wins || 0) + 'W / ' + (dia.losses || 0) + 'L';
+  $('diaPosicoes').textContent = abertas.length;
+  if(dia.meta && dia.meta > 0){
+    $('barraMetaCaixa').style.display = 'block';
+    var pct = Math.max(0, Math.min(100, (dia.pnl || 0) / dia.meta * 100));
+    $('barraMeta').style.width = pct + '%';
+    $('diaMeta').textContent = Number(dia.meta).toFixed(2) + ' USDT (' + pct.toFixed(0) + '%)';
+  } else {
+    $('barraMetaCaixa').style.display = 'none';
+    $('diaMeta').textContent = 'desligada (META_DIA_USDT)';
+  }
+  var g = s.gerenciamento || {};
+  $('sessaoCiclo').textContent = g.cicloMin ? ('a cada ' + g.cicloMin + ' min') : '—';
+  $('sessaoRadar').textContent = g.radarPares ? (g.radarPares + ' pares USDT') : '—';
+  $('sessaoUltimo').textContent = 'ciclo ' + s.ciclos;
+}
+function pintarCatalogo(s){
+  var html = '';
+  (s.fichas || []).forEach(function(ia){
+    var st = 'cacando', tx = 'ANALISANDO';
+    if(ia.desligada && !ia.posicao){ st = 'desligada'; tx = 'DESLIGADA'; }
+    else if(ia.pausado){ st = 'pausado'; tx = 'PAUSADA'; }
+    else if(ia.posicao){ st = 'posicionado'; tx = 'EM POSIÇÃO'; }
+    var corpo;
+    if(ia.posicao){
+      corpo = '<div class="linha"><span>Par</span><b>' + esc(ia.posicao.par) + '</b></div>' +
+        '<div class="linha"><span>Entrada → atual</span><b>' + fmt(ia.posicao.entrada) + ' → ' + fmt(ia.posicao.precoAtual) + '</b></div>' +
+        '<div class="linha"><span>Flutuando</span><b class="' + cor(ia.posicao.varPct) + '">' + sinal(ia.posicao.varPct) + Number(ia.posicao.varPct).toFixed(2) + '%</b></div>';
+    } else if(ia.desligada) {
+      corpo = '<div class="desc">Desligada (MATRIX_ATIVA=0) — placar preservado.</div>';
+    } else {
+      corpo = '<div class="desc">' + esc(ia.missao) + '</div>';
+    }
+    html += '<div class="card estrategia" style="margin-bottom:0">' +
+      '<div class="cab"><span class="nome">' + esc(nomeLimpo(ia.nome)) + '</span>' +
+      '<span class="status ' + st + '">' + tx + '</span></div>' + corpo +
+      '<div class="linha"><span>Stake</span><b>' + Number(ia.usdt).toFixed(2) + ' USDT</b></div>' +
+      '<div class="linha"><span>Alvo / Stop</span><b>' + (ia.take == null ? '—' : Number(ia.take).toFixed(1) + '% / ' + Number(ia.stop).toFixed(1) + '%') + '</b></div>' +
+      '<div class="linha"><span>W / L</span><b>' + ia.wins + ' / ' + ia.losses + '</b></div>' +
+      '<div class="linha"><span>P&amp;L</span><b class="' + cor(ia.realizado) + '">' + sinal(ia.realizado) + Number(ia.realizado).toFixed(4) + '</b></div>' +
+      (ia.notaPlacar ? '<div class="desc" style="min-height:0;margin-top:6px">' + esc(ia.notaPlacar) + '</div>' : '') +
+      '</div>';
+  });
+  var pv = s.porteiro || {};
+  var ultimo = pv.ultimoVeto ? (esc(pv.ultimoVeto.par) + ' — ' + esc(pv.ultimoVeto.motivo)) : 'nenhum veto ainda';
+  html += '<div class="card estrategia" style="margin-bottom:0">' +
+    '<div class="cab"><span class="nome">FILTRO DE QUALIDADE</span><span class="status cacando">VIGIANDO</span></div>' +
+    '<div class="desc">Veta entrada com volume baixo, spread caro, BTC em tempestade ou moeda em queda livre.</div>' +
+    '<div class="linha"><span>BTC 1h</span><b>' + (pv.btc1h == null ? '—' : sinal(pv.btc1h) + Number(pv.btc1h).toFixed(2) + '%') + '</b></div>' +
+    '<div class="linha"><span>Vetos</span><b>' + (pv.vetos || 0) + '</b></div>' +
+    '<div class="linha"><span>Último veto</span><b>' + ultimo + '</b></div></div>';
+  var ultimoVigia = pv.ultimoVetoVigia ? (esc(pv.ultimoVetoVigia.par) + ' — topo duplo confirmado') : 'nenhum topo duplo vetado ainda';
+  html += '<div class="card estrategia" style="margin-bottom:0">' +
+    '<div class="cab"><span class="nome">TOPO DUPLO (VETO)</span><span class="status cacando">VIGIANDO</span></div>' +
+    '<div class="desc">Padrão baixista veta entrada das outras estratégias. Não força venda.</div>' +
+    '<div class="linha"><span>Vetos</span><b>' + (pv.vigiaVetos || 0) + '</b></div>' +
+    '<div class="linha"><span>Último veto</span><b>' + ultimoVigia + '</b></div></div>';
+  $('catalogo').innerHTML = html;
+}
+function pintarGerenciamento(s){
+  var g = s.gerenciamento || {};
+  var st = s.estatisticas || {};
+  function linha(rotulo, valor){ return '<div class="linha"><span>' + rotulo + '</span><b>' + valor + '</b></div>'; }
+  function num(v){ return v == null ? '—' : sinal(v) + Number(v).toFixed(4) + ' USDT'; }
+  $('gerenciamento').innerHTML =
+    linha('Trailing stop', g.trailingAtivaPct == null ? '—' : ('arma em +' + g.trailingAtivaPct + '%, realiza ao cair ' + g.trailingQuedaPct + '% do topo')) +
+    linha('Cooldown pós-stop', g.cooldownMin == null ? '—' : (g.cooldownMin + ' min por par')) +
+    linha('Volume mínimo (filtro)', g.volumeMin == null ? '—' : (Number(g.volumeMin).toLocaleString('pt-BR') + ' USDT/24h')) +
+    linha('Spread máximo', g.spreadMax == null ? '—' : (g.spreadMax + '%')) +
+    linha('Expectancy / trade', num(st.expectancy)) +
+    linha('Ganho médio', num(st.ganhoMedio)) +
+    linha('Perda média', num(st.perdaMedia)) +
+    linha('Drawdown máximo', st.drawdownMax == null ? '—' : ('-' + Number(st.drawdownMax).toFixed(4) + ' USDT')) +
+    linha('Pior sequência de losses', st.piorSequenciaLoss == null ? '—' : st.piorSequenciaLoss);
 }
 function pintarResumo(s){
   $('campoStatus').textContent = s.botLigado ? 'OPERANDO' : 'PAUSADO';
-  $('campoModo').textContent = s.modoReal ? 'REAL' : 'SIMULADO';
+  $('campoModo').textContent = s.modoReal ? 'REAL' : 'DEMO (SIMULADO)';
   var cp = $('campoPnl');
   cp.textContent = sinal(s.realizado) + Number(s.realizado).toFixed(4);
   cp.className = 'valor ' + cor(s.realizado);
@@ -1441,80 +1541,11 @@ function pintarResumo(s){
   campoStats('campoPerdaMedia', st.perdaMedia);
   campoStats('campoDrawdown', st.drawdownMax == null ? null : -st.drawdownMax);
 }
-function pintarFichas(fichas, porteiro){
-  var html = '';
-  (fichas || []).forEach(function(ia){
-    var st = 'cacando', tx = 'CACANDO';
-    if(ia.desligada && !ia.posicao){ st = 'aposentada'; tx = 'DESLIGADA'; }
-    else if(ia.pausado){ st = 'pausado'; tx = 'PAUSADA'; }
-    else if(ia.posicao){ st = 'posicionado'; tx = 'POSICIONADA'; }
-    var corpo;
-    if(ia.posicao){
-      corpo = 'MOEDA <b>' + esc(ia.posicao.par) + '</b><br>' +
-              'ENTRADA <b>' + fmt(ia.posicao.entrada) + '</b> → <b>' + fmt(ia.posicao.precoAtual) + '</b><br>' +
-              'FLUTUANDO <b>' + sinal(ia.posicao.varPct) + Number(ia.posicao.varPct).toFixed(2) + '%</b>';
-    } else if(ia.desligada) { corpo = 'Desligada (MATRIX_ATIVA=0) — placar preservado.'; }
-    else { corpo = esc(ia.missao); }
-    html += '<div class="ia-card">' +
-      '<div class="ia-head"><span class="ia-nome">' + esc(ia.emoji + ' ' + ia.nome) + '</span>' +
-      '<span class="ia-status ' + st + '">' + tx + '</span></div>' +
-      '<div class="ia-grid">' + corpo + '</div>' +
-      '<div class="ia-grid" style="margin-top:6px">W <b>' + ia.wins + '</b> · L <b>' + ia.losses + '</b> · P&L <b>' + sinal(ia.realizado) + Number(ia.realizado).toFixed(4) + '</b>' +
-      (ia.notaPlacar ? '<br><span style="color:#8b93a3">' + esc(ia.notaPlacar) + '</span>' : '') + '</div>' +
-      '</div>';
-  });
-  var pv = porteiro || {};
-  var ultimo = pv.ultimoVeto ? ('Último veto: ' + esc(pv.ultimoVeto.par) + ' — ' + esc(pv.ultimoVeto.motivo)) : 'Nenhum veto ainda';
-  html += '<div class="ia-card">' +
-    '<div class="ia-head"><span class="ia-nome">🚪 PORTEIRO</span>' +
-    '<span class="ia-status cacando">VIGIANDO</span></div>' +
-    '<div class="ia-grid">BTC 1h <b>' + (pv.btc1h == null ? '—' : sinal(pv.btc1h) + Number(pv.btc1h).toFixed(2) + '%') + '</b><br>' +
-    'Vetos <b>' + (pv.vetos || 0) + '</b><br>' + ultimo + '</div></div>';
-  var ultimoVigia = pv.ultimoVetoVigia ? ('Último veto: ' + esc(pv.ultimoVetoVigia.par) + ' — topo duplo confirmado') : 'Nenhum topo duplo vetado ainda';
-  html += '<div class="ia-card">' +
-    '<div class="ia-head"><span class="ia-nome">👁️ VIGIA DE TOPO</span>' +
-    '<span class="ia-status cacando">VIGIANDO</span></div>' +
-    '<div class="ia-grid">Veta entrada com topo duplo confirmado (não força venda).<br>' +
-    'Vetos <b>' + (pv.vigiaVetos || 0) + '</b><br>' + ultimoVigia + '</div></div>';
-  $('mt5Cards').innerHTML = html;
-}
-function pintarMesa(s){
-  (s.fichas || []).forEach(function(ia){
-    var posto = $('posto-' + ia.nome), bolha = $('bolha-' + ia.nome);
-    if(!posto || !bolha) return;
-    posto.className = 'posto' + ((ia.pausado || (ia.desligada && !ia.posicao)) ? ' pausada' : ia.posicao ? ' posicionada' : '');
-    bolha.textContent = (ia.desligada && !ia.posicao) ? 'DESLIGADA 💤'
-      : ia.pausado ? 'PAUSADA 💤'
-      : ia.posicao ? (ia.posicao.par + ' ' + sinal(ia.posicao.varPct) + Number(ia.posicao.varPct).toFixed(2) + '%')
-      : 'CAÇANDO 👀';
-  });
-  var pv = s.porteiro || {};
-  var pp = $('posto-PORTEIRO'), pb = $('bolha-PORTEIRO');
-  if(pp && pb){
-    var vetoRecente = pv.ultimoVeto && (Date.now() - pv.ultimoVeto.t < 600000);
-    pp.className = 'posto' + (vetoRecente ? ' vetou' : '');
-    pb.textContent = vetoRecente ? ('VETOU ' + pv.ultimoVeto.par + ' 🚫') : 'DE OLHO 🚪';
-  }
-  var vp = $('posto-VIGIA'), vb = $('bolha-VIGIA');
-  if(vp && vb){
-    var vetoVigiaRecente = pv.ultimoVetoVigia && (Date.now() - pv.ultimoVetoVigia.t < 600000);
-    vp.className = 'posto' + (vetoVigiaRecente ? ' vetou' : '');
-    vb.textContent = vetoVigiaRecente ? ('VETOU ' + pv.ultimoVetoVigia.par + ' 👁️') : 'DE OLHO 👁️';
-  }
-  $('mesaClima').textContent = 'clima do BTC (1h): ' +
-    (pv.btc1h == null ? '—' : sinal(pv.btc1h) + Number(pv.btc1h).toFixed(2) + '%');
-  $('mesaRodape').textContent = 'DESK AO VIVO · ' + (s.modoReal ? 'REAL 🔴' : 'SIMULADO') +
-    ' · CICLO ' + s.ciclos;
-  pintarGrafico(s);
-}
 function escolherPar(par){ parGrafico = par; atualizar(); }
 function pintarGrafico(s){
   var g = s.grafico || {};
   var chips = '';
   (g.opcoes || []).forEach(function(p){
-    // v3.0.9.3: data-par + this.dataset.par — sem aspas aninhadas no
-    // onclick gerado (o \\' dentro do template literal do servidor
-    // virava ' no JS servido e quebrava o script inteiro do painel).
     chips += '<button class="chip-par' + (p === g.par ? ' ativo' : '') +
              '" data-par="' + esc(p) + '" onclick="escolherPar(this.dataset.par)">' + esc(p) + '</button>';
   });
@@ -1524,16 +1555,15 @@ function pintarGrafico(s){
   $('graficoRotulo').textContent = (g.par || '—') + ' · 15m' +
     (ultimo != null ? ' · ' + fmt(ultimo) : '') +
     (s.melhor && g.par === s.melhor.par ? ' · MELHOR nota ' + s.melhor.score : '');
-  var cv = $('graficoMesa');
+  var cv = $('graficoCandles');
   if(!cv) return;
-  // canvas nitido no celular (retina) mantendo o tamanho visual
-  var larg = cv.clientWidth || 720, alt = 240, dpr = window.devicePixelRatio || 1;
+  var larg = cv.clientWidth || 720, alt = 260, dpr = window.devicePixelRatio || 1;
   if(cv.width !== Math.round(larg * dpr)){ cv.width = larg * dpr; cv.height = alt * dpr; }
   var ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, larg, alt);
+  ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, larg, alt);
   if(cs.length < 2){
-    ctx.fillStyle = '#8b93a3'; ctx.font = '12px monospace';
+    ctx.fillStyle = '#8fb3cc'; ctx.font = '12px sans-serif';
     ctx.fillText('sem candles ainda — aguardando varredura…', 12, 30);
     return;
   }
@@ -1544,14 +1574,12 @@ function pintarGrafico(s){
   var amp = (max - min) || 1; min -= amp * 0.06; max += amp * 0.06; amp = max - min;
   function Y(p){ return padT + (max - p) / amp * H; }
   var passo = W / cs.length, corpo = Math.max(2, passo * 0.62);
-  // grade + eixo de preco a direita (estilo OKX)
-  ctx.font = '10px monospace'; ctx.textAlign = 'left';
+  ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
   for(var i = 0; i <= 4; i++){
     var p = min + amp * i / 4, y = Y(p);
-    ctx.strokeStyle = '#1c1f27'; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-    ctx.fillStyle = '#8b93a3'; ctx.fillText(fmt(p), W + 6, y + 3);
+    ctx.strokeStyle = 'rgba(125,211,252,.12)'; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    ctx.fillStyle = '#8fb3cc'; ctx.fillText(fmt(p), W + 6, y + 3);
   }
-  // velas: alta verde-limao, baixa rosa (cores da foto da OKX)
   cs.forEach(function(c, i){
     var x = i * passo + passo / 2;
     var corVela = c.c >= c.o ? '#A3E635' : '#F6468B';
@@ -1560,7 +1588,6 @@ function pintarGrafico(s){
     var y1 = Y(Math.max(c.o, c.c)), y2 = Y(Math.min(c.o, c.c));
     ctx.fillRect(x - corpo / 2, y1, corpo, Math.max(1.5, y2 - y1));
   });
-  // medias coloridas
   function linhaMedia(serie, corLinha){
     if(!serie) return;
     ctx.strokeStyle = corLinha; ctx.lineWidth = 1.4; ctx.beginPath();
@@ -1574,14 +1601,13 @@ function pintarGrafico(s){
   }
   linhaMedia(g.ema9, '#F59E0B');
   linhaMedia(g.ema21, '#22D3EE');
-  // marcacoes de entrada/saida das IAs neste par
   var t0 = cs[0].t, t1 = cs[cs.length - 1].t + 900000;
   (g.trades || []).forEach(function(t){
     if(t.t < t0 || t.t > t1) return;
     var idx = Math.min(cs.length - 1, Math.floor((t.t - t0) / 900000));
     var x = idx * passo + passo / 2, y = Y(t.preco);
     var inicial = (t.nome || '?').charAt(0);
-    ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+    ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
     if(t.tipo === 'BUY'){
       ctx.fillStyle = '#A3E635';
       ctx.beginPath(); ctx.moveTo(x, y + 14); ctx.lineTo(x - 6, y + 24); ctx.lineTo(x + 6, y + 24);
@@ -1599,10 +1625,10 @@ function pintarGrafico(s){
 function pintarRadar(lista){
   var html = '';
   (lista || []).forEach(function(m){
-    html += '<tr><td>' + esc(m.par) + '</td><td>' + fmt(m.preco) + '</td><td>' + (m.fundoDuplo ? '🧮 ROMPEU' : '—') +
+    html += '<tr><td>' + esc(m.par) + '</td><td>' + fmt(m.preco) + '</td><td>' + (m.fundoDuplo ? 'ROMPEU' : '—') +
             '</td><td>' + (m.vulcan||0) + '</td><td>' + (m.falcon||0) + '</td><td>' +
-            (m.triangulo ? '🔺 ROMPEU' : '—') + '</td><td>' + (m.bandeira ? '🏳️ ROMPEU' : '—') +
-            '</td><td>' + (m.vigiaTopo ? '👁️ TOPO DUPLO' : '—') + '</td><td>' +
+            (m.triangulo ? 'ROMPEU' : '—') + '</td><td>' + (m.bandeira ? 'ROMPEU' : '—') +
+            '</td><td>' + (m.vigiaTopo ? 'TOPO DUPLO' : '—') + '</td><td>' +
             (m.rsi!=null ? Number(m.rsi).toFixed(0) : '--') + '</td></tr>';
   });
   $('corpoRadar').innerHTML = html || '<tr><td colspan="9">varredura em andamento…</td></tr>';
@@ -1616,16 +1642,18 @@ function atualizar(){
     if(!s) return;
     estado = s;
     pintarTopo(s);
+    pintarNucleo(s);
+    pintarCatalogo(s);
+    pintarGrafico(s);
+    pintarGerenciamento(s);
     pintarResumo(s);
-    pintarFichas(s.fichas, s.porteiro);
-    pintarMesa(s);
     pintarRadar(s.radar);
   }).catch(function(){});
   fetch('/api/trades', { headers: H() }).then(function(r){ return r.ok ? r.json() : []; }).then(function(ts){
     var html = '';
     (ts || []).forEach(function(t){
       var pnl = (t.pnl == null) ? '--' : '<span class="' + cor(t.pnl) + '">' + sinal(t.pnl) + Number(t.pnl).toFixed(4) + '</span>';
-      html += '<tr><td>' + new Date(t.t).toLocaleTimeString('pt-BR') + '</td><td>' + esc(t.nome || '—') +
+      html += '<tr><td>' + new Date(t.t).toLocaleTimeString('pt-BR') + '</td><td>' + esc(nomeLimpo(t.nome || '—')) +
               '</td><td>' + t.tipo + '</td><td>' + esc(t.par) + '</td><td>' + fmt(t.preco) +
               '</td><td>' + esc(t.motivo) + '</td><td>' +
               (t.topoMaxPct == null ? '—' : sinal(t.topoMaxPct) + Number(t.topoMaxPct).toFixed(2) + '%') +
@@ -1654,9 +1682,22 @@ function atualizar(){
 })();
 setInterval(function(){ if(TOKEN && $('app').style.display === 'block') atualizar(); }, 5000);
 </script></body></html>`;
-
-// ── A função atualiza a cada 5s: mudo o intervalo aqui em cima se quiser ──
 const PAINEL_HTML = PAINEL_HEAD + PAINEL_CORPO + PAINEL_JSEXT;
+
+// v4.0.0 — RESULTADO DO DIA (card do painel): vendas fechadas hoje
+// no fuso de Fortaleza + meta opcional META_DIA_USDT (so exibicao).
+function resultadoDoDia() {
+  const fmtDia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Fortaleza' });
+  const hoje = fmtDia.format(new Date());
+  const vendas = tradeHistory.filter(t => t.tipo === 'SELL' && t.pnl != null &&
+    fmtDia.format(new Date(t.t)) === hoje);
+  return {
+    pnl: Number(vendas.reduce((s, t) => s + t.pnl, 0).toFixed(6)),
+    wins: vendas.filter(t => t.pnl > 0).length,
+    losses: vendas.filter(t => t.pnl < 0).length,
+    meta: CONFIG.META_DIA_USDT,
+  };
+}
 
 // v3.0.8 — GRAFICO DE CANDLES pro painel (estilo OKX): candles 15m do par
 // exibido + EMA9/EMA21 + entradas/saidas das IAs nesse par. Reaproveita o
@@ -1725,9 +1766,18 @@ const server = http.createServer(async (req, res) => {
         botLigado: state.botLigado, chavesOk: state.chavesOk, modoReal: state.modoReal,
         ciclos: state.ciclos, realizado: state.realizado, wins: state.wins,
         losses: state.losses, melhor: state.melhor,
-        radar: state.radar.slice(0, 20), fichas: TIME.map(fichaDoTime),
+        radar: state.radar.slice(0, 40), fichas: TIME.map(fichaDoTime),
         porteiro: porteiroStats, serie: state.Serie.slice(-60),
         estatisticas: estatisticas(),
+        dia: resultadoDoDia(), // v4.0.0: card Resultado do dia
+        gerenciamento: { // v4.0.0: card Gerenciamento/Sessoes
+          cicloMin: CONFIG.CICLO_MS / 60000, radarPares: CONFIG.RADAR_PARES,
+          trailingAtivaPct: CONFIG.TRAILING_ATIVA_PCT,
+          trailingQuedaPct: CONFIG.TRAILING_QUEDA_PCT,
+          cooldownMin: CONFIG.COOLDOWN_STOP_MIN,
+          volumeMin: CONFIG.PORTEIRO_VOLUME_MIN,
+          spreadMax: CONFIG.PORTEIRO_SPREAD_MAX,
+        },
       }); return;
     }
     if (rota === '/api/time' && req.method === 'GET') {
