@@ -1,6 +1,12 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v4.0.1 — server.js
-//  v4.0.1: painel REFEITO fiel a foto de referencia do Gleydson
+//  MoneyAI v4.1.0 — server.js
+//  v4.1.0: TRAVAS DO MODO REAL — saldo real no painel, instrumentos
+//  OKX (lotSz/minSz/tickSz) com arredondamento, conferencia de saldo,
+//  fill real + quantidade vendavel, stop algo descansando na OKX,
+//  idempotencia por clOrdId (timeout consulta antes de repetir),
+//  stake real maximo e kill-switch de perda diaria. DEMO continua
+//  padrao a cada restart; real exige confirmacao dupla no painel.
+//  v4.1.0: painel REFEITO fiel a foto de referencia do Gleydson
 //  (topo fino DEMO+SALDO, ticker, 8 modulos com cantos coloridos
 //  ligados ao nucleo ANALISANDO por linhas brilhantes, barra de
 //  sessao com contagem ate 21h, abas Hoje/Ordens/Atividade, botao
@@ -127,6 +133,10 @@ const CONFIG = {
   VIGIA_TOPO_ATIVO: process.env.VIGIA_TOPO_ATIVO !== '0',
   // v4.0.0: meta do dia exibida no painel (0 = desligada, so visual)
   META_DIA_USDT: Number(process.env.META_DIA_USDT || 0),
+  // v4.1.0 travas do REAL
+  REAL_STAKE_MAX_USDT: Number(process.env.REAL_STAKE_MAX_USDT || 1),
+  REAL_PERDA_DIA_MAX_USDT: Number(process.env.REAL_PERDA_DIA_MAX_USDT || 2),
+  REAL_NOTIONAL_MIN_USDT: Number(process.env.REAL_NOTIONAL_MIN_USDT || 1),
 };
 
 const OKX = {
@@ -142,6 +152,9 @@ const state = {
   botLigado: true,
   chavesOk: CHAVES_OK,
   modoReal: false,          // 🔒 SEMPRE acorda em SIMULADO — real só pelo painel
+  realConfirmado: false,    // v4.1.0: compras reais so apos confirmacao dupla nesta sessao
+  saldoReal: null,          // v4.1.0: {usdt, disponivel, t, erro} cache curto
+  realKillSwitch: false,
   pausado: false,
   preco: null, rsi: null, melhor: null, posicao: null,
   realizado: 0, wins: 0, losses: 0, ciclos: 0,
@@ -520,13 +533,147 @@ async function okxRequest(method, path, body = '') {
     body: body || undefined,
   }, 10000);
   const json = await res.json().catch(() => ({}));
-  if (json.code !== '0') throw new Error('OKX ordem: ' + (json.msg || json.code));
+  if (json.code !== '0') throw new Error('OKX: ' + (json.msg || json.code || ('HTTP ' + res.status)));
+  const d = Array.isArray(json.data) ? json.data[0] : null;
+  if (d && d.sCode && d.sCode !== '0') throw new Error('OKX ordem recusada (' + d.sCode + '): ' + (d.sMsg || ''));
   return json;
 }
-async function enviarOrdemOKX(par, side, qtd) {
-  return okxRequest('POST', '/api/v5/trade/order', JSON.stringify({
-    instId: par, tdMode: 'cash', side, ordType: 'market', sz: String(qtd),
+
+// ═══ v4.1.0 — TRAVAS DO MODO REAL ═══
+// Instrumentos publicos (lotSz/minSz/tickSz) com cache de 1h.
+const instrumentosCache = new Map();
+async function instrumentoOKX(par) {
+  const c = instrumentosCache.get(par);
+  if (c && Date.now() - c.t < 3600000) return c.inst;
+  const res = await fetchComTimeout(OKX.BASE + '/api/v5/public/instruments?instType=SPOT&instId=' + par, null, 8000);
+  if (!res.ok) throw new Error('instrumentos HTTP ' + res.status);
+  const json = await res.json();
+  const inst = json && json.data && json.data[0];
+  if (!inst) throw new Error('instrumento nao encontrado: ' + par);
+  instrumentosCache.set(par, { t: Date.now(), inst });
+  return inst;
+}
+function casasDecimais(step) {
+  const str = String(step);
+  if (str.includes('e') || str.includes('E')) {
+    const n = Number(str); let c = 0; while (c < 12 && Math.abs(n * Math.pow(10, c) - Math.round(n * Math.pow(10, c))) > 1e-9) c++;
+    return c;
+  }
+  return str.includes('.') ? str.split('.')[1].length : 0;
+}
+function arredondarParaBaixo(valor, step) {
+  const st = Number(step);
+  if (!(st > 0) || !(valor > 0)) return 0;
+  const q = Math.floor((valor / st) + 1e-9) * st;
+  return Number(q.toFixed(Math.min(12, casasDecimais(step))));
+}
+function fmtQtd(valor, step) { return arredondarParaBaixo(valor, step).toFixed(Math.min(12, casasDecimais(step))); }
+
+// Saldo real (conta de trading) com cache de 30s; nunca trava o painel.
+let saldoRealBuscando = false;
+async function buscarSaldoReal(forcar) {
+  if (!CHAVES_OK) return null;
+  if (!forcar && state.saldoReal && Date.now() - state.saldoReal.t < 30000) return state.saldoReal;
+  if (saldoRealBuscando && !forcar) return state.saldoReal;
+  saldoRealBuscando = true;
+  try {
+    const json = await okxRequest('GET', '/api/v5/account/balance?ccy=USDT');
+    const conta = json.data && json.data[0];
+    const det = conta && (conta.details || []).find(d => d.ccy === 'USDT');
+    state.saldoReal = {
+      usdt: det ? Number(det.cashBal) : 0,
+      disponivel: det ? Number(det.availBal) : 0,
+      t: Date.now(), erro: null,
+    };
+  } catch (e) {
+    state.saldoReal = { usdt: state.saldoReal ? state.saldoReal.usdt : null,
+      disponivel: state.saldoReal ? state.saldoReal.disponivel : null,
+      t: Date.now(), erro: e.message };
+    log('AVISO', 'saldo real: ' + e.message);
+  } finally { saldoRealBuscando = false; }
+  return state.saldoReal;
+}
+async function saldoMoedaReal(ccy) {
+  const json = await okxRequest('GET', '/api/v5/account/balance?ccy=' + encodeURIComponent(ccy));
+  const conta = json.data && json.data[0];
+  const det = conta && (conta.details || []).find(d => d.ccy === ccy);
+  return det ? Number(det.availBal) : 0;
+}
+function diaFortaleza(t) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Fortaleza' }).format(new Date(t));
+}
+function perdaRealHoje() {
+  const hoje = diaFortaleza(Date.now());
+  return tradeHistory.filter(t => t.tipo === 'SELL' && t.modoReal && t.pnl != null &&
+    diaFortaleza(t.t) === hoje).reduce((s2, t) => s2 + t.pnl, 0);
+}
+function killSwitchRealAtivo() {
+  const ativo = perdaRealHoje() <= -Math.abs(CONFIG.REAL_PERDA_DIA_MAX_USDT);
+  if (ativo && !state.realKillSwitch) {
+    state.realKillSwitch = true;
+    log('WARN', '🛑 KILL-SWITCH REAL: perda do dia atingiu ' + perdaRealHoje().toFixed(4) +
+        ' USDT (limite ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ') — compras reais desligadas hoje');
+    if (typeof notificar === 'function') notificar('🛑 Kill-switch REAL acionado: perda do dia ' +
+      perdaRealHoje().toFixed(4) + ' USDT. Compras reais desligadas hoje.').catch(() => {});
+  }
+  if (!ativo) state.realKillSwitch = false;
+  return ativo;
+}
+function novoClOrdId(prefixo) {
+  return (prefixo + Date.now().toString(36) + Math.random().toString(36).slice(2, 10)).slice(0, 32);
+}
+async function consultarOrdemOKX(par, clOrdId) {
+  const json = await okxRequest('GET', '/api/v5/trade/order?instId=' + par + '&clOrdId=' + clOrdId);
+  return (json.data && json.data[0]) || null;
+}
+// Idempotencia: em timeout/erro incerto, CONSULTA pelo clOrdId antes de
+// qualquer repeticao — nunca duplica compra/venda.
+async function enviarOrdemReal(par, side, qtdStr, clOrdId) {
+  try {
+    const json = await okxRequest('POST', '/api/v5/trade/order', JSON.stringify({
+      instId: par, tdMode: 'cash', side, ordType: 'market', sz: qtdStr, clOrdId,
+    }));
+    return json.data[0];
+  } catch (e) {
+    log('AVISO', 'ordem real ' + side + ' ' + par + ' incerta (' + e.message + ') — consultando clOrdId antes de repetir');
+    const achada = await consultarOrdemOKX(par, clOrdId).catch(() => null);
+    if (achada) return achada;
+    throw new Error('ordem real nao confirmada e nao encontrada na OKX (' + e.message + ') — NAO repetida por seguranca');
+  }
+}
+async function aguardarFill(par, clOrdId) {
+  let ordem = null;
+  for (let i = 0; i < 5; i++) {
+    ordem = await consultarOrdemOKX(par, clOrdId).catch(() => ordem);
+    if (ordem && (ordem.state === 'filled' || Number(ordem.accFillSz) > 0)) break;
+    await new Promise(r => setTimeout(r, 600));
+  }
+  return ordem;
+}
+async function criarStopAlgo(ia, pos) {
+  const inst = await instrumentoOKX(pos.par);
+  const trigger = arredondarParaBaixo(pos.entrada * (1 - ia.stop / 100), inst.tickSz);
+  const algoClOrdId = novoClOrdId('MAS');
+  const json = await okxRequest('POST', '/api/v5/trade/order-algo', JSON.stringify({
+    instId: pos.par, tdMode: 'cash', side: 'sell', ordType: 'conditional',
+    sz: fmtQtd(pos.qtd, inst.lotSz), slTriggerPx: String(trigger),
+    slTriggerPxType: 'last', slOrdPx: '-1', algoClOrdId,
   }));
+  const d = json.data && json.data[0];
+  pos.algoId = d && d.algoId; pos.algoClOrdId = algoClOrdId; pos.stopPreco = trigger;
+  log('INFO', '🛡️ stop algo na OKX: ' + ia.nome + ' ' + pos.par + ' trigger ' + trigger);
+}
+async function cancelarStopAlgo(pos) {
+  if (!pos.algoId && !pos.algoClOrdId) return;
+  try {
+    await okxRequest('POST', '/api/v5/trade/cancel-algos', JSON.stringify([{
+      instId: pos.par, algoId: pos.algoId || undefined, algoClOrdId: pos.algoClOrdId || undefined,
+    }]));
+    log('INFO', 'stop algo cancelado: ' + pos.par);
+  } catch (e) {
+    log('AVISO', 'cancelar stop algo ' + pos.par + ': ' + e.message + ' (pode ja ter disparado)');
+  }
+  pos.algoId = null; pos.algoClOrdId = null;
 }
 
 // ---------- RADAR COMPARTILHADO (1 varredura por ciclo para todo o time) ----------
@@ -845,20 +992,71 @@ function registrarTrade(tipo, par, preco, qtd, motivo, pnl, nome, extra) {
   if (tradeHistory.length > 1000) tradeHistory.length = 1000; // v3.0.6
 }
 async function abrirPosicao(ia, alvo) {
-  const qtd = ia.usdt / alvo.preco;
-  if (state.modoReal) await enviarOrdemOKX(alvo.par, 'buy', qtd);
-  ia.posicao = { par: alvo.par, entrada: alvo.preco, qtd,
+  let qtd = ia.usdt / alvo.preco;
+  let entrada = alvo.preco;
+  let extraReal = {};
+  if (state.modoReal) {
+    if (!state.realConfirmado) throw new Error('REAL sem confirmacao dupla nesta sessao — compras reais bloqueadas');
+    if (killSwitchRealAtivo()) throw new Error('kill-switch de perda diaria real ativo');
+    const stake = Math.min(ia.usdt, CONFIG.REAL_STAKE_MAX_USDT);
+    if (stake < CONFIG.REAL_NOTIONAL_MIN_USDT) {
+      throw new Error('stake real ' + stake + ' USDT abaixo do minimo de ' +
+        CONFIG.REAL_NOTIONAL_MIN_USDT + ' USDT — compra recusada (suba o stake da IA ou REAL_NOTIONAL_MIN_USDT)');
+    }
+    const inst = await instrumentoOKX(alvo.par);
+    qtd = arredondarParaBaixo(stake / alvo.preco, inst.lotSz);
+    if (qtd < Number(inst.minSz)) {
+      throw new Error('quantidade ' + qtd + ' abaixo do minSz ' + inst.minSz + ' de ' + alvo.par + ' — compra recusada');
+    }
+    const saldo = await buscarSaldoReal(true);
+    if (!saldo || saldo.disponivel == null || saldo.disponivel < stake) {
+      const msg = 'sem saldo USDT disponivel pra compra real de ' + stake + ' USDT (disponivel: ' +
+        (saldo && saldo.disponivel != null ? saldo.disponivel.toFixed(2) : 'desconhecido') + ')';
+      log('WARN', '💸 ' + ia.nome + ': ' + msg);
+      if (typeof notificar === 'function') notificar('💸 ' + ia.nome + ': ' + msg).catch(() => {});
+      throw new Error(msg);
+    }
+    const clOrdId = novoClOrdId('MAB');
+    const resp = await enviarOrdemReal(alvo.par, 'buy', fmtQtd(qtd, inst.lotSz), clOrdId);
+    const fill = await aguardarFill(alvo.par, clOrdId);
+    const accFill = fill && Number(fill.accFillSz);
+    if (!accFill) throw new Error('compra real sem fill confirmado — posicao NAO registrada (ordem ' + (resp.ordId || clOrdId) + ')');
+    entrada = Number(fill.avgPx) || alvo.preco;
+    const fee = Math.abs(Number(fill.fee) || 0);
+    const base = alvo.par.slice(0, -5);
+    let qtdVendavel = accFill;
+    let custo = accFill * entrada;
+    if (fill.feeCcy === base) qtdVendavel = accFill - fee;
+    else if (fill.feeCcy === 'USDT') custo += fee;
+    qtdVendavel = arredondarParaBaixo(qtdVendavel, inst.lotSz);
+    if (qtdVendavel < Number(inst.minSz)) throw new Error('quantidade vendavel apos taxa abaixo do minSz — conferir manualmente na OKX');
+    qtd = qtdVendavel;
+    extraReal = { ordId: fill.ordId || resp.ordId, clOrdId, qtdComprada: accFill,
+                  custoReal: custo, stakeReal: stake, algoId: null, algoClOrdId: null, stopPreco: null };
+    buscarSaldoReal(true).catch(() => {});
+  }
+  ia.posicao = { par: alvo.par, entrada, qtd,
                  abertura: Date.now(), scoreEntrada: alvo[ia.metrica],
-                 topo: alvo.preco, topoMaxPct: 0, // v3.0.8: topo maximo flutuando
-                 modoReal: state.modoReal }; // v3.0.6
+                 topo: entrada, topoMaxPct: 0,
+                 modoReal: state.modoReal, ...extraReal };
+  if (state.modoReal) {
+    try { await criarStopAlgo(ia, ia.posicao); }
+    catch (e) {
+      log('ERRO', '🛑 STOP ALGO FALHOU pra ' + ia.nome + ' ' + alvo.par + ': ' + e.message +
+          ' — vigia rapido de 15s e a reserva, mas confira na OKX');
+      if (typeof notificar === 'function') notificar('🛑 Stop na OKX falhou pra ' + ia.nome + ' ' +
+        alvo.par + ': ' + e.message).catch(() => {});
+    }
+    salvarEstado();
+  }
   const motivoCompra = ia.nome === 'MATRIX' ? 'rompimento de fundo duplo + volume'
     : ia.nome === 'TRIANGULO' ? 'rompimento de triangulo simetrico + volume'
     : ia.nome === 'BANDEIRA' ? 'rompimento de bandeira altista + volume'
     : 'nota ' + alvo[ia.metrica] + '/100';
-  registrarTrade('BUY', alvo.par, alvo.preco, qtd,
-    '[' + ia.nome + '] ' + motivoCompra, undefined, ia.nome);
+  registrarTrade('BUY', alvo.par, entrada, qtd,
+    '[' + ia.nome + '] ' + motivoCompra, undefined, ia.nome, { modoReal: state.modoReal });
   log('TRADE', ia.emoji + ' ' + ia.nome + ' 📈 COMPRA ' + alvo.par + ' @ ' +
-      alvo.preco + ' — ' + motivoCompra +
+      entrada + ' — ' + motivoCompra +
       (state.modoReal ? ' · REAL 🔴' : ''));
 }
 async function fecharPosicao(ia, preco, razao, tipoSaida) {
@@ -869,8 +1067,30 @@ async function fecharPosicao(ia, preco, razao, tipoSaida) {
   // v3.0.3: P&L LIQUIDO da taxa estimada (compra + venda). Sem isso o
   // simulado mostrava lucro que a taxa comeria no real.
   const taxa = (p.entrada + preco) * p.qtd * (CONFIG.TAXA_PCT / 100);
-  const pnl = (preco - p.entrada) * p.qtd - taxa;
-  if (state.modoReal) await enviarOrdemOKX(p.par, 'sell', p.qtd);
+  let pnl = (preco - p.entrada) * p.qtd - taxa;
+  if (p.modoReal) {
+    await cancelarStopAlgo(p);
+    const inst = await instrumentoOKX(p.par);
+    const base = p.par.slice(0, -5);
+    let disponivel = p.qtd;
+    try { disponivel = await saldoMoedaReal(base); } catch (e) { log('AVISO', 'saldo ' + base + ': ' + e.message); }
+    const qtdVender = arredondarParaBaixo(Math.min(p.qtd, disponivel), inst.lotSz);
+    if (qtdVender < Number(inst.minSz)) {
+      log('WARN', ia.nome + ' ' + p.par + ': nada vendavel na OKX (disponivel ' + disponivel +
+          ') — stop algo pode ter executado; fechando registro local');
+    } else {
+      const clOrdId = novoClOrdId('MASV');
+      await enviarOrdemReal(p.par, 'sell', fmtQtd(qtdVender, inst.lotSz), clOrdId);
+      const fill = await aguardarFill(p.par, clOrdId);
+      if (fill && Number(fill.accFillSz) > 0) {
+        preco = Number(fill.avgPx) || preco;
+        let receita = Number(fill.accFillSz) * preco;
+        if (fill.feeCcy === 'USDT') receita -= Math.abs(Number(fill.fee) || 0);
+        pnl = receita - (p.custoReal != null ? p.custoReal : p.entrada * (p.qtdComprada || p.qtd));
+      }
+    }
+    buscarSaldoReal(true).catch(() => {});
+  }
   const ganhou = pnl > 0; // v3.0.3: empate nao conta como win
   if (ganhou) { ia.wins++; ia.lossesSeguidos = 0; }
   else if (pnl < 0) {
@@ -881,8 +1101,9 @@ async function fecharPosicao(ia, preco, razao, tipoSaida) {
     }
   }
   ia.realizado += pnl;
+  if (p.modoReal) killSwitchRealAtivo();
   registrarTrade('SELL', p.par, preco, p.qtd, '[' + ia.nome + '] ' + razao, pnl, ia.nome,
-    { topoMaxPct: (p.topoMaxPct == null ? null : Number(p.topoMaxPct.toFixed(2))) }); // v3.0.8
+    { topoMaxPct: (p.topoMaxPct == null ? null : Number(p.topoMaxPct.toFixed(2))), modoReal: Boolean(p.modoReal) });
   log('TRADE', ia.emoji + ' ' + ia.nome + (ganhou ? ' ✅ VENDA ' : ' ❌ VENDA ') +
       p.par + ' @ ' + preco + ' — ' + razao + ' · P&L ' + pnl.toFixed(4) + ' USDT');
   ia.posicao = null;
@@ -1063,14 +1284,14 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'MoneyAI v4.0.1 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
-log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — ATENCAO: REAL ainda sem travas de ordem (arredondamento/minimo/stop na corretora), nao ativar' : 'ausentes — operando em DEMO (SIMULADO)'));
-log('INFO', 'Estrategias v4.0.1: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
+log('INFO', 'MoneyAI v4.1.0 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — travas do REAL ativas (stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT, perda dia max ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT, stop algo na OKX); DEMO continua padrao' : 'ausentes — operando em DEMO (SIMULADO)'));
+log('INFO', 'Estrategias v4.1.0: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · VIGIA DE TOPO ' + (CONFIG.VIGIA_TOPO_ATIVO ? 'ligado' : 'desligado'));
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v4.0.1 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.1.0 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1131,8 +1352,8 @@ function fichaDoTime(ia) {
 }
 
 // ─── GANCHO DO PAINEL: a ENTREGA 4 (CSS skin MT5) cola IMEDIATAMENTE abaixo disto ───
-// ═══ MoneyAI v4.0.1 — PAINEL FIEL A FOTO (modulos + nucleo) ═══
-const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v4.0.1</title>
+// ═══ MoneyAI v4.1.0 — PAINEL FIEL A FOTO (modulos + nucleo) ═══
+const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v4.1.0</title>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
@@ -1240,7 +1461,7 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 const PAINEL_CORPO = `<body>
 <div id="login">
   <h1>MATRIX<span>GOLD</span></h1>
-  <p>MoneyAI v4.0.1 · acesso restrito</p>
+  <p>MoneyAI v4.1.0 · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1250,17 +1471,17 @@ const PAINEL_CORPO = `<body>
     <button id="seloModo" onclick="alternarModo()">DEMO</button>
     <span class="led" id="ledModo"></span>
     <div id="saldoCaixa">
-      <div class="rotulo">SALDO · P&amp;L</div>
+      <div class="rotulo" id="saldoRotulo">SALDO · P&amp;L</div>
       <div id="saldoValor">US$ —</div>
     </div>
   </div>
   <div id="menuGaveta">
-    <div class="logo">MATRIX<span>GOLD</span> · MoneyAI v4.0.1</div>
+    <div class="logo">MATRIX<span>GOLD</span> · MoneyAI v4.1.0</div>
     <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
     <div>Placar <b id="menuWl">—</b> · Radar <b id="menuRadar">—</b></div>
     <div>OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
   </div>
-  <div id="avisoReal">REAL ainda bloqueado: faltam as travas de ordem da OKX. Robô em DEMO (simulado).</div>
+  <div id="avisoReal">Travas do REAL ativas · DEMO é o padrão a cada restart.</div>
   <div id="aviso"></div>
   <div id="ticker"><div id="tickerTrilho"><span class="tk">varredura do radar em andamento…</span></div></div>
 
@@ -1374,13 +1595,13 @@ function alternarMenu(){
 function alternarModo(){ irModo(!(estado && estado.modoReal)); }
 function irModo(real){
   if(estado && estado.modoReal === real) return;
-  if(real && !confirm('MODO REAL ainda nao esta liberado: faltam as travas de ordem da OKX (arredondamento/tamanho minimo e stop na corretora). Continuar mesmo assim?')) return;
+  if(real && !confirm('ATIVAR MODO REAL? Dinheiro de verdade na OKX, com travas: stake maximo, kill-switch diario e stop na corretora. Confirmar?')) return;
   var h = { 'Content-Type':'application/json', Authorization: TOKEN };
   fetch('/api/modo', { method:'POST', headers:h, body: JSON.stringify({ real: real }) })
     .then(function(r){ return r.json(); })
     .then(function(res){
       if(res.precisaForcar){
-        if(confirm('Ha posicao aberta — ela sera ENCERRADA antes da troca. Confirmar?')){
+        if(confirm(res.erro || 'Confirmar de novo a ativacao do MODO REAL?')){
           fetch('/api/modo', { method:'POST', headers:h,
             body: JSON.stringify({ real: real, forcar: true }) })
             .then(function(r){ return r.json(); })
@@ -1397,7 +1618,18 @@ function pintarTopo(s){
   selo.textContent = s.modoReal ? 'REAL' : 'DEMO';
   selo.className = s.modoReal ? 'real' : '';
   $('ledModo').className = 'led' + (s.modoReal ? ' real' : (s.botLigado ? '' : ' off'));
-  $('saldoValor').textContent = moeda(s.realizado);
+  if(s.saldoReal && s.saldoReal.usdt != null){
+    $('saldoRotulo').textContent = 'SALDO REAL · USDT';
+    $('saldoValor').textContent = moeda(s.saldoReal.usdt);
+  } else {
+    $('saldoRotulo').textContent = 'SALDO · P&L DEMO';
+    $('saldoValor').textContent = moeda(s.realizado);
+  }
+  var tr = s.travasReal || {};
+  $('avisoReal').textContent = tr.killSwitch
+    ? '🛑 Kill-switch REAL ativo: perda do dia no limite — compras reais desligadas hoje.'
+    : 'Travas do REAL: stake máx ' + moeda(tr.stakeMax || 1) + '/trade · perda máx ' +
+      moeda(tr.perdaDiaMax || 2) + '/dia · stop na OKX · DEMO é o padrão.';
   $('menuModo').textContent = s.modoReal ? 'REAL · DINHEIRO DE VERDADE' : 'DEMO · SIMULADO';
   $('menuCiclos').textContent = s.ciclos;
   $('menuWl').textContent = s.wins + 'W/' + s.losses + 'L · ' + moeda(s.realizado);
@@ -1686,7 +1918,7 @@ function resultadoDoDia() {
   const hoje = fmtDia.format(new Date());
   const vendas = tradeHistory.filter(t => t.tipo === 'SELL' && t.pnl != null &&
     fmtDia.format(new Date(t.t)) === hoje);
-  // v4.0.1: curva do P&L acumulado do dia (aba Hoje, linha simples)
+  // v4.1.0: curva do P&L acumulado do dia (aba Hoje, linha simples)
   let acum = 0;
   const curva = vendas.slice().sort((a, b) => a.t - b.t)
     .map(t => { acum += t.pnl; return { t: t.t, pnlAcum: Number(acum.toFixed(6)) }; });
@@ -1699,7 +1931,7 @@ function resultadoDoDia() {
   };
 }
 
-// v4.0.1: grafico de candles REMOVIDO a pedido do Gleydson.
+// v4.1.0: grafico de candles REMOVIDO a pedido do Gleydson.
 
 // ─────────────── SERVIDOR E ROTAS ───────────────
 const server = http.createServer(async (req, res) => {
@@ -1726,6 +1958,7 @@ const server = http.createServer(async (req, res) => {
     if (!autorizado(req)) { mandarJSON(res, 401, { erro: 'token invalido' }); return; }
 
     if (rota === '/api/state' && req.method === 'GET') {
+      if (CHAVES_OK) buscarSaldoReal(false).catch(() => {}); // cache 30s, nao trava
       mandarJSON(res, 200, {
         botLigado: state.botLigado, chavesOk: state.chavesOk, modoReal: state.modoReal,
         ciclos: state.ciclos, realizado: state.realizado, wins: state.wins,
@@ -1734,6 +1967,12 @@ const server = http.createServer(async (req, res) => {
         porteiro: porteiroStats, serie: state.Serie.slice(-60),
         estatisticas: estatisticas(),
         dia: resultadoDoDia(), // v4.0.0: card Resultado do dia
+        saldoReal: (CHAVES_OK && state.saldoReal) ? { usdt: state.saldoReal.usdt,
+          disponivel: state.saldoReal.disponivel, erro: state.saldoReal.erro } : null,
+        travasReal: { stakeMax: CONFIG.REAL_STAKE_MAX_USDT,
+          perdaDiaMax: CONFIG.REAL_PERDA_DIA_MAX_USDT,
+          perdaHoje: Number(perdaRealHoje().toFixed(4)),
+          killSwitch: killSwitchRealAtivo(), confirmado: state.realConfirmado },
         gerenciamento: { // v4.0.0: card Gerenciamento/Sessoes
           cicloMin: CONFIG.CICLO_MS / 60000, radarPares: CONFIG.RADAR_PARES,
           trailingAtivaPct: CONFIG.TRAILING_ATIVA_PCT,
@@ -1763,14 +2002,19 @@ const server = http.createServer(async (req, res) => {
     if (rota === '/api/modo' && req.method === 'POST') {
       const body = await lerBody(req);
       const temPos = TIME.some(i => i.posicao);
-      // trava 1: posicionado? exige confirmação dupla
-      if (body.real === true && temPos && body.forcar !== true) {
-        mandarJSON(res, 409, { precisaForcar: true,
-          erro: 'Há posições abertas — serão encerradas antes da troca. Confirme de novo.' });
+      const temPosReal = TIME.some(i => i.posicao && i.posicao.modoReal);
+      if (body.real === false && temPosReal) {
+        mandarJSON(res, 409, { erro: 'Há posição REAL aberta — feche antes de voltar pro DEMO.' });
         return;
       }
-      // trava 2: confirmado → encerra posições simuladas antes da troca
-      if (body.real === true && temPos) {
+      // confirmacao dupla SEMPRE pra ligar o real
+      if (body.real === true && body.forcar !== true) {
+        mandarJSON(res, 409, { precisaForcar: true,
+          erro: temPos ? 'Há posições abertas — serão encerradas antes da troca. Confirme de novo.'
+                       : 'Confirmar ativação do MODO REAL com dinheiro de verdade?' });
+        return;
+      }
+      if (body.real === true && temPos && !temPosReal) {
         for (const ia of TIME) {
           if (!ia.posicao) continue;
           const c = radarCloses.get(ia.posicao.par);
@@ -1779,15 +2023,26 @@ const server = http.createServer(async (req, res) => {
           catch (e) { log('ERRO', ia.nome + ' ao encerrar: ' + e.message); }
         }
       }
-      // trava 3: sem chaves na Render? REAL não sai nem por decreto
       if (body.real === true && !CHAVES_OK) {
         mandarJSON(res, 400, { erro: 'Chaves OKX ausentes na Render — cadastre OKX_API_KEY / OKX_API_SECRET / OKX_API_PASSPHRASE no Environment e reinicie.' });
         return;
       }
+      if (body.real === true) {
+        const saldo = await buscarSaldoReal(true);
+        if (!saldo || saldo.usdt == null) {
+          mandarJSON(res, 400, { erro: 'Não consegui ler o saldo real na OKX (' +
+            (saldo && saldo.erro ? saldo.erro : 'sem resposta') + ') — REAL não ativado. Confira as chaves/permissões.' });
+          return;
+        }
+      }
       state.modoReal = Boolean(body.real);
+      state.realConfirmado = state.modoReal;
       log('WARN', state.modoReal
-        ? '🔴 MODO REAL ATIVADO pelo painel — daqui pra frente é dinheiro de verdade'
+        ? '🔴 MODO REAL ATIVADO pelo painel (confirmacao dupla) — stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT/trade, kill-switch ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT/dia'
         : '🎮 MODO SIMULADO reativado pelo painel');
+      if (typeof notificar === 'function') notificar(state.modoReal
+        ? '🔴 MODO REAL ATIVADO no painel — dinheiro de verdade, stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT/trade'
+        : '🎮 Modo DEMO reativado no painel').catch(() => {});
       mandarJSON(res, 200, { ok: true, modoReal: state.modoReal }); return;
     }
     mandarJSON(res, 404, { erro: 'rota ' + rota });
