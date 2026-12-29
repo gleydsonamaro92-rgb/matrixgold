@@ -1,5 +1,12 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v4.1.5 — server.js
+//  MoneyAI v4.2.0 — server.js
+//  v4.2.0: FILTRO 2o FUNDO MAIS ALTO na MATRIX fundo duplo —
+//  backtest-matrix (45,8 dias): unica variante simples que melhorou
+//  a MATRIX nas duas metades (-0,0029 -> -0,0008/trade, winrate
+//  60,6% -> 66,2%). So compra se l2 > l1 (2o fundo acima do 1o:
+//  vendedor nao volta ao fundo anterior). Padrao ligado;
+//  MATRIX_FUNDO2_ALTO=0 no Environment desliga sem deploy de codigo.
+//  Painel/travas/demais estrategias intocados.
 //  v4.1.5: MENU LATERAL (gaveta) igual a foto de referencia —
 //  desliza da esquerda (~78%), fundo escurecido, itens com icone
 //  + dado real (Painel, Resumo diario 21h com contagem, Ordens,
@@ -139,6 +146,9 @@ const CONFIG = {
   // nao previa nada). Ativa por padrao; MATRIX_ATIVA=0 desliga as compras
   // novas (posicao aberta continua gerida, placar fica).
   MATRIX_ATIVA:  process.env.MATRIX_ATIVA !== '0',
+  // v4.2.0: filtro do backtest-matrix — so fundo duplo com o 2o fundo
+  // mais alto que o 1o (l2 > l1). Padrao ligado; =0 volta ao atual.
+  MATRIX_FUNDO2_ALTO: process.env.MATRIX_FUNDO2_ALTO !== '0',
   MATRIX_TP:     Number(process.env.MATRIX_TP || 2.5),
   MATRIX_SL:     Number(process.env.MATRIX_SL || 2),
   // 🔺 TRIANGULO / 🏳️ BANDEIRA: detectores do backtest de padroes
@@ -393,6 +403,9 @@ function detectaBullFlag(v, i) {
 // segundo fundo recente (<=20 velas), pescoco >=2% acima dos fundos e
 // rompimento do pescoco. Expectancy no backtest com volume: -0,0006/
 // trade (praticamente empate) — experimental, stake 0,5, placar decide.
+// v4.2.0: filtro 2o fundo mais alto (l2 > l1), do backtest-matrix:
+// unica variante que melhorou nas duas metades (-0,0029 -> -0,0008/
+// trade). MATRIX_FUNDO2_ALTO=0 desliga.
 function detectaFundoDuplo(v, i) {
   const ini = i - 60, fim = i - 1;
   if (ini < 0) return false;
@@ -407,6 +420,10 @@ function detectaFundoDuplo(v, i) {
     let pescoco = -Infinity;
     for (let j = j1; j <= j2; j++) pescoco = Math.max(pescoco, v[j].h);
     if (pescoco / Math.min(l1, l2) - 1 < 0.02) continue; // profundidade 2%
+    // v4.2.0: 2o fundo mais alto que o 1o (l2 > l1, definicao exata do
+    // backtest). Par que nao passa = sem sinal (nao desce pra par mais
+    // antigo: o backtest filtrou o sinal deste par, nao trocou de par).
+    if (CONFIG.MATRIX_FUNDO2_ALTO && !(l2 > l1)) return false;
     return v[i - 1].c <= pescoco && v[i].c > pescoco * 1.001;
   }
   return false;
@@ -1070,7 +1087,8 @@ async function abrirPosicao(ia, alvo) {
     }
     salvarEstado();
   }
-  const motivoCompra = ia.nome === 'MATRIX' ? 'rompimento de fundo duplo + volume'
+  const motivoCompra = ia.nome === 'MATRIX'
+    ? 'rompimento de fundo duplo' + (CONFIG.MATRIX_FUNDO2_ALTO ? ' (2o fundo mais alto)' : '') + ' + volume'
     : ia.nome === 'TRIANGULO' ? 'rompimento de triangulo simetrico + volume'
     : ia.nome === 'BANDEIRA' ? 'rompimento de bandeira altista + volume'
     : 'nota ' + alvo[ia.metrica] + '/100';
@@ -1305,14 +1323,15 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'MoneyAI v4.1.5 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'MoneyAI v4.2.0 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — travas do REAL ativas (stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT, perda dia max ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT, stop algo na OKX); DEMO continua padrao' : 'ausentes — operando em DEMO (SIMULADO)'));
-log('INFO', 'Estrategias v4.1.5: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
+log('INFO', 'Estrategias v4.2.0: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
+            ' · filtro 2o fundo mais alto ' + (CONFIG.MATRIX_FUNDO2_ALTO ? 'LIGADO' : 'desligado (MATRIX_FUNDO2_ALTO=0)') +
             ' · VIGIA DE TOPO ' + (CONFIG.VIGIA_TOPO_ATIVO ? 'ligado' : 'desligado'));
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v4.1.5 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.2.0 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1373,8 +1392,8 @@ function fichaDoTime(ia) {
 }
 
 // ─── GANCHO DO PAINEL: a ENTREGA 4 (CSS skin MT5) cola IMEDIATAMENTE abaixo disto ───
-// ═══ MoneyAI v4.1.5 — PAINEL FIEL A FOTO (modulos + nucleo + gaveta) ═══
-const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v4.1.5</title>
+// ═══ MoneyAI v4.2.0 — PAINEL FIEL A FOTO (modulos + nucleo + gaveta) ═══
+const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v4.2.0</title>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;width:100%;max-width:100%;height:100%;overflow:hidden}
@@ -1516,7 +1535,7 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 const PAINEL_CORPO = `<body>
 <div id="login">
   <h1>MATRIX<span>GOLD</span></h1>
-  <p>MoneyAI v4.1.5 · acesso restrito</p>
+  <p>MoneyAI v4.2.0 · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1536,7 +1555,7 @@ const PAINEL_CORPO = `<body>
       <svg class="gv-logo" width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="4.5" fill="none" stroke="#f59e0b" stroke-width="2.4"/><circle cx="17" cy="17" r="1.8" fill="#f59e0b"/><g stroke-width="1.6"><line x1="17" y1="12.5" x2="17" y2="5" stroke="#38bdf8"/><line x1="20.5" y1="14" x2="26" y2="8.5" stroke="#a78bfa"/><line x1="21.5" y1="17" x2="29" y2="17" stroke="#2dd4bf"/><line x1="20.5" y1="20" x2="26" y2="25.5" stroke="#a3e635"/><line x1="17" y1="21.5" x2="17" y2="29" stroke="#f472b6"/><line x1="13.5" y1="20" x2="8" y2="25.5" stroke="#60a5fa"/><line x1="12.5" y1="17" x2="5" y2="17" stroke="#fbbf24"/><line x1="13.5" y1="14" x2="8" y2="8.5" stroke="#34d399"/></g><circle cx="17" cy="4" r="2.2" fill="#38bdf8"/><circle cx="27" cy="7.5" r="2.2" fill="#a78bfa"/><circle cx="30" cy="17" r="2.2" fill="#2dd4bf"/><circle cx="27" cy="26.5" r="2.2" fill="#a3e635"/><circle cx="17" cy="30" r="2.2" fill="#f472b6"/><circle cx="7" cy="26.5" r="2.2" fill="#60a5fa"/><circle cx="4" cy="17" r="2.2" fill="#fbbf24"/><circle cx="7" cy="7.5" r="2.2" fill="#34d399"/></svg>
       <div>
         <div class="gv-marca">MATRIX<span>GOLD</span></div>
-        <div class="gv-versao">MONEYAI v4.1.5</div>
+        <div class="gv-versao">MONEYAI v4.2.0</div>
       </div>
     </div>
     <div class="gv-itens">
@@ -1568,7 +1587,7 @@ const PAINEL_CORPO = `<body>
         <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
         <div>Placar <b id="menuWl">—</b></div>
         <div>Radar <b id="menuRadar">—</b> · Ciclo <b id="menuCiclo">—</b></div>
-        <div>MoneyAI v4.1.5 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
+        <div>MoneyAI v4.2.0 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
       </div>
     </div>
     <div class="gv-rodape">
@@ -2229,7 +2248,7 @@ async function notificar(msg) {
     try {
       const r = await fetchComTimeout('https://api.telegram.org/bot' + TG_TOKEN + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: TG_CHAT, text: '🤖 MoneyAI · ' + msg })
+        body: JSON.stringify({ chat_id: TG_CHAT, text: '🤖 Money · ' + msg })
       });
       if (!r.ok) log('AVISO', 'Telegram respondeu HTTP ' + r.status);
     } catch (e) { log('AVISO', 'Telegram falhou: ' + e.message); }
@@ -2241,7 +2260,7 @@ if (!TEM_ZAP && !TEM_TG) {
 } else {
   log('INFO', 'Notificações ligadas: ' + (TEM_ZAP ? 'WhatsApp ✅ ' : 'WhatsApp — ') +
                (TEM_TG ? 'Telegram ✅' : 'Telegram —'));
-  notificar('🚀 no ar — te aviso compras, vendas, pausas e troca de modo 🔔');
+  notificar('🤖 Money Ativado — te aviso compras, vendas, pausas e troca de modo 🔔');
   let zapUltimoT = Date.now(), ultimoBeat = Date.now(), ultimoResumoDia = '';
   setInterval(async () => {
     try {
@@ -2253,7 +2272,7 @@ if (!TEM_ZAP && !TEM_TG) {
       if (agora - ultimoBeat >= 12 * 3600 * 1000) {
         ultimoBeat = agora;
         const pausadas = TIME.filter(i => i.pausado).map(i => i.nome);
-        await notificar('💓 ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
+        await notificar('📊✍️ ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
           ' · P&L ' + (state.realizado >= 0 ? '+' : '') + state.realizado.toFixed(4) + ' USDT · ' +
           (state.modoReal ? 'REAL 🔴' : 'SIMULADO') +
           (state.botLigado ? '' : ' · ⚠️ BOT DESLIGADO') +
