@@ -1,5 +1,22 @@
 // ═══════════════════════════════════════════════════════════
-//  MoneyAI v4.2.0 — server.js
+//  ONYX AI v4.3.1 — server.js
+//  v4.3.1: RENOMEACAO MoneyAI -> ONYX AI (escolha do Gleydson).
+//  So identidade visivel: painel/login/menu, Telegram/WhatsApp
+//  (so 'ONYX AI', sem versao), log de boot, resumo/heartbeat.
+//  MATRIXGOLD fica como marca secundaria no menu. Variaveis de
+//  ambiente, chave de estado no Upstash, estrategias e placar
+//  INTOCADOS — migracao sem perda.
+//  v4.3.0: IA KELTNER NO LUGAR DO FALCON (decisao do Gleydson apos
+//  backtest-estrategias, 45,8 dias top 40): rompimento de
+//  volatilidade — fechamento da ultima vela fechada acima de
+//  EMA20 + 2,0xATR14 com preco acima da EMA50 (225 trades, 68%,
+//  +0,0008/trade, unica familia com as duas metades >= ~zero; IC95%
+//  inclui zero: hipotese pra julgar no DEMO, nao edge provado).
+//  Stake 0,5 (KELTNER_USDT), saidas da mesa (TP/SL/trailing),
+//  porteiro/vigia/cooldown/pausa pos-2-losses iguais. FALCON
+//  aposentado: nao compra mais (posicao aberta continua gerida,
+//  placar historico preservado); FALCON_ATIVO=1 reativa as compras
+//  dele e KELTNER_ATIVA=0 desliga a nova, sem deploy de codigo.
 //  v4.2.0: FILTRO 2o FUNDO MAIS ALTO na MATRIX fundo duplo —
 //  backtest-matrix (45,8 dias): unica variante simples que melhorou
 //  a MATRIX nas duas metades (-0,0029 -> -0,0008/trade, winrate
@@ -141,6 +158,15 @@ const CONFIG = {
   FALCON_COMPRA: Number(process.env.FALCON_COMPRA || 50), // v3.0.3: cruzamento vale 50; 9 nao filtrava
   FALCON_TP:     Number(process.env.FALCON_TP      || 2.5),
   FALCON_SL:     Number(process.env.FALCON_SL      || 2),
+  // v4.3.0: FALCON aposentado por padrao (493 trades, -0,0012/trade
+  // no backtest; sangrava em volume). FALCON_ATIVO=1 reativa compras.
+  FALCON_ATIVO:  process.env.FALCON_ATIVO === '1',
+  // v4.3.0 KELTNER: EMA20 + KELTNER_MULT x ATR14, preco > EMA50.
+  // KELTNER_ATIVA=0 desliga as compras novas (posicao gerida ate fechar).
+  KELTNER_ATIVA: process.env.KELTNER_ATIVA !== '0',
+  KELTNER_MULT:  Number(process.env.KELTNER_MULT || 2),
+  KELTNER_TP:    Number(process.env.KELTNER_TP   || 2.5),
+  KELTNER_SL:    Number(process.env.KELTNER_SL   || 2),
   // v3.0.9 — MESA NOVA. MATRIX troca de missao: FUNDO DUPLO (a nota
   // composta antiga arrastava o placar: 5W/9L, -0,1587 em 2026-12-27, e
   // nao previa nada). Ativa por padrao; MATRIX_ATIVA=0 desliga as compras
@@ -469,16 +495,54 @@ function detectaTopoDuplo(v) {
   return false;
 }
 
+// 🌋 KELTNER (v4.3.0): porte fiel do keltner20 do
+// backtest-estrategias — fechamento acima de EMA20 + 2,0xATR14
+// (Wilder, semente = media dos TRs 1..14, igual ao backtest) com
+// preco acima da EMA50. Sinal na ultima vela FECHADA (i = n-2);
+// entrada no preco atual = abertura seguinte do backtest. O sinal
+// persiste enquanto o preco esta acima da banda (declarado no
+// relatorio: reentra se a posicao fechar e o sinal continuar).
+// Nota = distancia % acima da banda (preferencia entre pares,
+// igual ao score do backtest); 0 = sem sinal. Saida NAO e por nota.
+function scoreKeltner(candles) {
+  if (!Array.isArray(candles) || candles.length < 55) return 0;
+  const i = candles.length - 2; // ultima vela FECHADA
+  const closes = candles.map(c => c.c);
+  const ema20 = serieEMA(closes, 20)[i];
+  const ema50 = serieEMA(closes, 50)[i];
+  if (ema20 == null || ema50 == null) return 0;
+  const preco = closes[i];
+  if (!(preco > ema50)) return 0; // tendencia de fundo (backtest: tend)
+  // ATR14 de Wilder identico ao serie_atr do backtest
+  const trs = [];
+  for (let j = 0; j <= i; j++) {
+    if (j === 0) trs.push(candles[j].h - candles[j].l);
+    else {
+      const pc = candles[j - 1].c;
+      trs.push(Math.max(candles[j].h - candles[j].l,
+                        Math.abs(candles[j].h - pc), Math.abs(candles[j].l - pc)));
+    }
+  }
+  if (trs.length <= 14) return 0;
+  let atr = trs.slice(1, 15).reduce((a, b) => a + b, 0) / 14;
+  for (let j = 15; j <= i; j++) atr = (atr * 13 + trs[j]) / 14;
+  if (!(atr > 0)) return 0;
+  const banda = ema20 + CONFIG.KELTNER_MULT * atr;
+  if (!(preco > banda)) return 0;
+  return (preco / banda - 1) * 100;
+}
+
 // Nota usada pra decidir saida de cada IA (VULCAN e MATRIX: a propria nota)
 function notaDeSaida(ia, closes) {
   if (ia.nome === 'FALCON') return notaPermanenciaFalcon(closes);
+  if (ia.nome === 'KELTNER') return 100; // saida so TP/SL/trailing (backtest)
   return metricasDe(closes)[ia.metrica];
 }
 // v3.0.9.2: cache dos detectores por par + timestamp da ultima vela
 // FECHADA. O sinal de padrao so muda quando uma vela de 15m fecha, entao
 // recalcular no mesmo ciclo/refresh e desperdicio. Matematica identica
 // a do backtest — so o resultado e reaproveitado entre IAs e ciclos.
-const cachePadroes = new Map(); // par -> { tFechada, triangulo, bandeira, fundoDuplo, vigiaTopo }
+const cachePadroes = new Map(); // par -> { tFechada, triangulo, bandeira, fundoDuplo, keltner, vigiaTopo }
 function padroesDoPar(par, candles) {
   const tFechada = (Array.isArray(candles) && candles.length >= 2)
     ? candles[candles.length - 2].t : null;
@@ -490,6 +554,7 @@ function padroesDoPar(par, candles) {
               triangulo: scorePadrao(candles, detectaTrianguloSimetrico),
               bandeira: scorePadrao(candles, detectaBullFlag),
               fundoDuplo: scorePadrao(candles, detectaFundoDuplo),
+              keltner: scoreKeltner(candles), // v4.3.0
               vigiaTopo: detectaTopoDuplo(candles) };
   if (par && tFechada != null) {
     if (cachePadroes.size > 200) cachePadroes.clear();
@@ -505,6 +570,7 @@ function metricasDe(closes, candles, par) {
            // v3.0.9: padroes precisam das velas OHLC + volume
            triangulo: pad.triangulo,
            bandeira: pad.bandeira,
+           keltner: pad.keltner, // v4.3.0
            fundoDuplo: pad.fundoDuplo };
 }
 
@@ -777,11 +843,26 @@ const TIME = [
     usdt: Number(process.env.VULCAN_USDT || CONFIG.TRADE_USDT),
   },
   {
+    // v4.3.0 🦅 APOSENTADO: nao compra mais (FALCON_ATIVO=1 reativa).
+    // Posicao aberta na migracao continua gerida ate fechar e o
+    // placar historico fica preservado/exibido como historico.
     nome: 'FALCON', emoji: '🦅',
-    missao: 'Caço rampas recém-nascidas: EMA9 acabou de cruzar pra cima da EMA21.',
+    missao: 'Aposentado na v4.3.0 — placar historico preservado. FALCON_ATIVO=1 reativa.',
     metrica: 'falcon', compra: CONFIG.FALCON_COMPRA, venda: 30, // perdeu força
     take: CONFIG.FALCON_TP, stop: CONFIG.FALCON_SL,
     usdt: Number(process.env.FALCON_USDT || 0.5),  // meio stake: prova de valor antes do cheio
+  },
+  {
+    // v4.3.0 🌋 KELTNER ocupa o posto do FALCON: rompimento de
+    // volatilidade EMA20+2xATR14 com preco>EMA50 (backtest-estrategias:
+    // +0,0008/trade, duas metades >= ~zero). Stake 0,5 experimental,
+    // saida sem nota: TP/SL/trailing. compra = epsilon: nota e a
+    // distancia % acima da banda, qualquer sinal positivo entra.
+    nome: 'KELTNER', emoji: '🌋',
+    missao: 'Caço rompimento de volatilidade: fechamento acima de EMA20+2×ATR com preço acima da EMA50.',
+    metrica: 'keltner', compra: 0.000001, venda: 0,
+    take: CONFIG.KELTNER_TP, stop: CONFIG.KELTNER_SL,
+    usdt: Number(process.env.KELTNER_USDT || 0.5),
   },
   {
     // v3.0.9 🔺 experimental: unico padrao positivo no backtest
@@ -842,11 +923,11 @@ function porteiro(ia, alvo, regimeBTC) {
              CONFIG.PORTEIRO_QUEDA_1H_PCT + '%)' };
   }
   // v3.0.9 👁️ VIGIA DE TOPO: topo duplo confirmado no candidato veta
-  // MATRIX/FALCON/TRIANGULO/BANDEIRA (spot nao vende a descoberto: padrao
+  // MATRIX/FALCON/KELTNER/TRIANGULO/BANDEIRA (spot nao vende a descoberto: padrao
   // baixista vira veto, nao compra). NAO backtestado — so veto, nunca
   // forca venda. VULCAN isenta (retorna la em cima).
   if (CONFIG.VIGIA_TOPO_ATIVO && alvo.vigiaTopo &&
-      ['MATRIX', 'FALCON', 'TRIANGULO', 'BANDEIRA'].includes(ia.nome)) {
+      ['MATRIX', 'FALCON', 'KELTNER', 'TRIANGULO', 'BANDEIRA'].includes(ia.nome)) {
     return { ok: false, vigia: true,
              motivo: 'vigia de topo: topo duplo confirmado em ' + alvo.par +
                      ' (preco perdeu o pescoco)' };
@@ -1091,6 +1172,7 @@ async function abrirPosicao(ia, alvo) {
     ? 'rompimento de fundo duplo' + (CONFIG.MATRIX_FUNDO2_ALTO ? ' (2o fundo mais alto)' : '') + ' + volume'
     : ia.nome === 'TRIANGULO' ? 'rompimento de triangulo simetrico + volume'
     : ia.nome === 'BANDEIRA' ? 'rompimento de bandeira altista + volume'
+    : ia.nome === 'KELTNER' ? 'rompimento Keltner + tendência'
     : 'nota ' + alvo[ia.metrica] + '/100';
   registrarTrade('BUY', alvo.par, entrada, qtd,
     '[' + ia.nome + '] ' + motivoCompra, undefined, ia.nome, { modoReal: state.modoReal });
@@ -1264,6 +1346,11 @@ async function ciclo() {
       // v3.0.9: MATRIX_ATIVA=0 desliga compras novas da MATRIX (padrao:
       // ligada, missao fundo duplo). Posicao aberta continua gerida.
       if (ia.nome === 'MATRIX' && !CONFIG.MATRIX_ATIVA) continue;
+      // v4.3.0: FALCON aposentado (so compra com FALCON_ATIVO=1) e
+      // KELTNER desligavel com KELTNER_ATIVA=0. Posicoes abertas dos
+      // dois continuam geridas na 1a passada ate fechar.
+      if (ia.nome === 'FALCON' && !CONFIG.FALCON_ATIVO) continue;
+      if (ia.nome === 'KELTNER' && !CONFIG.KELTNER_ATIVA) continue;
       const candidatos = achados
         .filter(a => !ocupadas.has(a.par) &&
                      (ia.nome === 'VULCAN' || !parEmCooldown(a.par))) // v3.0.3
@@ -1323,15 +1410,17 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'MoneyAI v4.2.0 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'ONYX AI v4.3.1 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — travas do REAL ativas (stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT, perda dia max ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT, stop algo na OKX); DEMO continua padrao' : 'ausentes — operando em DEMO (SIMULADO)'));
-log('INFO', 'Estrategias v4.2.0: MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
+log('INFO', 'Estrategias v4.3.1: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
+            ' · FALCON ' + (CONFIG.FALCON_ATIVO ? 'reativado (FALCON_ATIVO=1)' : 'aposentado (placar historico preservado)') +
+            ' · MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · filtro 2o fundo mais alto ' + (CONFIG.MATRIX_FUNDO2_ALTO ? 'LIGADO' : 'desligado (MATRIX_FUNDO2_ALTO=0)') +
             ' · VIGIA DE TOPO ' + (CONFIG.VIGIA_TOPO_ATIVO ? 'ligado' : 'desligado'));
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v4.2.0 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.3.1 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1383,8 +1472,12 @@ function fichaDoTime(ia) {
             varPct: ((p - ia.posicao.entrada) / ia.posicao.entrada) * 100 };
   }
   return { nome: ia.nome, emoji: ia.emoji, missao: ia.missao, pausado: ia.pausado,
-           desligada: ia.nome === 'MATRIX' && !CONFIG.MATRIX_ATIVA, // v3.0.9
-           notaPlacar: ia.nome === 'MATRIX' ? 'placar mistura era antiga (nota) + fundo duplo' : null,
+           desligada: (ia.nome === 'MATRIX' && !CONFIG.MATRIX_ATIVA) ||
+                      (ia.nome === 'FALCON' && !CONFIG.FALCON_ATIVO) || // v4.3.0 aposentado
+                      (ia.nome === 'KELTNER' && !CONFIG.KELTNER_ATIVA),
+           notaPlacar: ia.nome === 'MATRIX' ? 'placar mistura era antiga (nota) + fundo duplo'
+                     : ia.nome === 'FALCON' ? 'aposentado na v4.3.0 — placar historico'
+                     : ia.nome === 'KELTNER' ? 'experimental (backtest +0,0008/trade) — julgar com 30-50 trades' : null,
            posicao: pos, wins: ia.wins, losses: ia.losses, take: ia.take, stop: ia.stop, metrica: ia.metrica,
            lossesSeguidos: ia.lossesSeguidos, usdt: ia.usdt,
            stats: estatisticas(ia.nome),
@@ -1392,8 +1485,8 @@ function fichaDoTime(ia) {
 }
 
 // ─── GANCHO DO PAINEL: a ENTREGA 4 (CSS skin MT5) cola IMEDIATAMENTE abaixo disto ───
-// ═══ MoneyAI v4.2.0 — PAINEL FIEL A FOTO (modulos + nucleo + gaveta) ═══
-const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MoneyAI · MATRIXGOLD v4.2.0</title>
+// ═══ MoneyAI v4.3.0 — PAINEL FIEL A FOTO (modulos + nucleo + gaveta) ═══
+const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ONYX AI · MATRIXGOLD v4.3.1</title>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;width:100%;max-width:100%;height:100%;overflow:hidden}
@@ -1534,8 +1627,8 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 `;
 const PAINEL_CORPO = `<body>
 <div id="login">
-  <h1>MATRIX<span>GOLD</span></h1>
-  <p>MoneyAI v4.2.0 · acesso restrito</p>
+  <h1>ONYX<span> AI</span></h1>
+  <p>ONYX AI v4.3.1 · MATRIXGOLD · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1554,8 +1647,8 @@ const PAINEL_CORPO = `<body>
     <div class="gv-topo">
       <svg class="gv-logo" width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="4.5" fill="none" stroke="#f59e0b" stroke-width="2.4"/><circle cx="17" cy="17" r="1.8" fill="#f59e0b"/><g stroke-width="1.6"><line x1="17" y1="12.5" x2="17" y2="5" stroke="#38bdf8"/><line x1="20.5" y1="14" x2="26" y2="8.5" stroke="#a78bfa"/><line x1="21.5" y1="17" x2="29" y2="17" stroke="#2dd4bf"/><line x1="20.5" y1="20" x2="26" y2="25.5" stroke="#a3e635"/><line x1="17" y1="21.5" x2="17" y2="29" stroke="#f472b6"/><line x1="13.5" y1="20" x2="8" y2="25.5" stroke="#60a5fa"/><line x1="12.5" y1="17" x2="5" y2="17" stroke="#fbbf24"/><line x1="13.5" y1="14" x2="8" y2="8.5" stroke="#34d399"/></g><circle cx="17" cy="4" r="2.2" fill="#38bdf8"/><circle cx="27" cy="7.5" r="2.2" fill="#a78bfa"/><circle cx="30" cy="17" r="2.2" fill="#2dd4bf"/><circle cx="27" cy="26.5" r="2.2" fill="#a3e635"/><circle cx="17" cy="30" r="2.2" fill="#f472b6"/><circle cx="7" cy="26.5" r="2.2" fill="#60a5fa"/><circle cx="4" cy="17" r="2.2" fill="#fbbf24"/><circle cx="7" cy="7.5" r="2.2" fill="#34d399"/></svg>
       <div>
-        <div class="gv-marca">MATRIX<span>GOLD</span></div>
-        <div class="gv-versao">MONEYAI v4.2.0</div>
+        <div class="gv-marca">ONYX<span> AI</span></div>
+        <div class="gv-versao">MATRIXGOLD · v4.3.1</div>
       </div>
     </div>
     <div class="gv-itens">
@@ -1587,7 +1680,7 @@ const PAINEL_CORPO = `<body>
         <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
         <div>Placar <b id="menuWl">—</b></div>
         <div>Radar <b id="menuRadar">—</b> · Ciclo <b id="menuCiclo">—</b></div>
-        <div>MoneyAI v4.2.0 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
+        <div>ONYX AI v4.3.1 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
       </div>
     </div>
     <div class="gv-rodape">
@@ -1653,7 +1746,7 @@ const PAINEL_CORPO = `<body>
     <p class="titulo-secao" style="margin-top:22px">LOGS</p>
     <div id="atividadeLogs"><div class="vazio">sem logs</div></div>
   </div>
-  <div class="rodape" id="rodape">MONEYAI · OKX SPOT · DEMO</div>
+  <div class="rodape" id="rodape">ONYX AI · OKX SPOT · DEMO</div>
   </div>
   <button id="btnPower" class="off" onclick="power()">⏻ LIGAR ROBÔ</button>
 </div>
@@ -1668,7 +1761,7 @@ function fmt(v){ v = Number(v); if(!isFinite(v)) return '--'; if(v>=1000) return
 function sinal(v){ return (v>=0?'+':''); }
 function cor(v){ return v>=0 ? 'num-pos' : 'num-neg'; }
 function moeda(v){ v = Number(v) || 0; var abs = Math.abs(v).toFixed(2).replace('.', ','); return (v < 0 ? '-US$ ' : 'US$ ') + abs; }
-var NOMES = { MATRIX:'Fundo Duplo', VULCAN:'Pânico / Repique', FALCON:'Cruzamento EMA', TRIANGULO:'Triângulo', BANDEIRA:'Bandeira' };
+var NOMES = { MATRIX:'Fundo Duplo', VULCAN:'Pânico / Repique', FALCON:'Cruzamento EMA', KELTNER:'Keltner', TRIANGULO:'Triângulo', BANDEIRA:'Bandeira' };
 function nomeLimpo(n){ return NOMES[n] || n; }
 
 function entrar(){
@@ -1745,7 +1838,7 @@ function pintarGaveta(s){
   var res = $('gvResultadoSub');
   res.textContent = moedaSinal(pnlDia) + ' hoje';
   res.className = 'gv-sub ' + (pnlDia >= 0 ? 'pos' : 'neg');
-  var stakeTotal = (s.fichas || []).reduce(function(a, f){ return a + (Number(f.usdt) || 0); }, 0);
+  var stakeTotal = (s.fichas || []).filter(function(f){ return !f.desligada; }).reduce(function(a, f){ return a + (Number(f.usdt) || 0); }, 0);
   var tr = s.travasReal || {};
   $('gvGerencSub').textContent = 'risco ' + moeda(stakeTotal) + '/ciclo · REAL máx ' +
     moeda(tr.stakeMax || 1) + '/trade · perda máx ' + moeda(tr.perdaDiaMax || 2) + '/dia';
@@ -1812,7 +1905,7 @@ function pintarTopo(s){
   var av = $('aviso');
   if(s.modoReal){ av.style.display='block'; av.textContent='MODO REAL ATIVO — operando com dinheiro de verdade.'; }
   else av.style.display='none';
-  $('rodape').textContent = 'MONEYAI · OKX SPOT · ' + (s.modoReal ? 'REAL' : 'DEMO') + ' · CICLO ' + s.ciclos;
+  $('rodape').textContent = 'ONYX AI · OKX SPOT · ' + (s.modoReal ? 'REAL' : 'DEMO') + ' · CICLO ' + s.ciclos;
 }
 function pintarTicker(s){
   var lista = (s.radar || []).slice(0, 20);
@@ -1833,7 +1926,7 @@ var MODULOS = [
   { chave:'MATRIX',    nome:'Fundo Duplo',    cor:'#38bdf8', cima:true },
   { chave:'TRIANGULO', nome:'Triângulo',      cor:'#a78bfa', cima:true },
   { chave:'BANDEIRA',  nome:'Bandeira',       cor:'#fbbf24', cima:true },
-  { chave:'FALCON',    nome:'Cruzamento EMA', cor:'#2dd4bf', cima:true },
+  { chave:'KELTNER',   nome:'Keltner',        cor:'#fb7185', cima:true },
   { chave:'VULCAN',    nome:'Pânico/Repique', cor:'#f472b6', cima:false },
   { chave:'FILTRO',    nome:'Filtro',         cor:'#60a5fa', cima:false },
   { chave:'TOPO',      nome:'Topo Duplo',     cor:'#fb923c', cima:false },
@@ -1852,7 +1945,7 @@ function dadosModulo(mod, s){
   }
   if(mod.chave === 'GESTAO'){
     var dia = s.dia || {};
-    var stakeTotal = fichas.reduce(function(a, f){ return a + (Number(f.usdt) || 0); }, 0);
+    var stakeTotal = fichas.filter(function(f){ return !f.desligada; }).reduce(function(a, f){ return a + (Number(f.usdt) || 0); }, 0);
     return { valor: 'US$ ' + stakeTotal.toFixed(2).replace('.', ','),
              sub: (dia.meta && dia.meta > 0) ? ('meta ' + moeda(dia.meta)) : 'stake/ciclo', ativa:false };
   }
@@ -2009,10 +2102,11 @@ function pintarAtividadeRadar(s){
     if(m.fundoDuplo) sinais.push('FUNDO DUPLO');
     if(m.triangulo) sinais.push('TRIÂNGULO');
     if(m.bandeira) sinais.push('BANDEIRA');
+    if(m.keltner) sinais.push('KELTNER');
     if(m.vigiaTopo) sinais.push('TOPO DUPLO');
     return '<div class="item"><b>' + esc(m.par) + '</b> · ' + fmt(m.preco) +
       (m.variacao1h == null ? '' : ' <span class="' + cor(m.variacao1h) + '">' + sinal(m.variacao1h) + Number(m.variacao1h).toFixed(2) + '% 1h</span>') +
-      '<br>EMA ' + (m.falcon || 0) + ' · pânico ' + (m.vulcan || 0) + ' · RSI ' + (m.rsi != null ? Number(m.rsi).toFixed(0) : '--') +
+      '<br>Keltner ' + (m.keltner ? Number(m.keltner).toFixed(2) + '%' : '0') + ' · pânico ' + (m.vulcan || 0) + ' · RSI ' + (m.rsi != null ? Number(m.rsi).toFixed(0) : '--') +
       (sinais.length ? ' · <b>' + sinais.join(' · ') + '</b>' : '') + '</div>';
   }).join('');
 }
@@ -2240,7 +2334,7 @@ async function notificar(msg) {
   if (TEM_ZAP) {
     try {
       const r = await fetchComTimeout('https://api.callmebot.com/whatsapp.php?phone=' + ZAP_FONE +
-        '&text=' + encodeURIComponent('🤖 MoneyAI · ' + msg) + '&apikey=' + ZAP_KEY);
+        '&text=' + encodeURIComponent('🤖 ONYX AI · ' + msg) + '&apikey=' + ZAP_KEY);
       if (!r.ok) log('AVISO', 'WhatsApp respondeu HTTP ' + r.status);
     } catch (e) { log('AVISO', 'WhatsApp falhou: ' + e.message); }
   }
@@ -2248,7 +2342,7 @@ async function notificar(msg) {
     try {
       const r = await fetchComTimeout('https://api.telegram.org/bot' + TG_TOKEN + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: TG_CHAT, text: '🤖 Money · ' + msg })
+        body: JSON.stringify({ chat_id: TG_CHAT, text: '🤖 ONYX AI · ' + msg })
       });
       if (!r.ok) log('AVISO', 'Telegram respondeu HTTP ' + r.status);
     } catch (e) { log('AVISO', 'Telegram falhou: ' + e.message); }
@@ -2260,7 +2354,7 @@ if (!TEM_ZAP && !TEM_TG) {
 } else {
   log('INFO', 'Notificações ligadas: ' + (TEM_ZAP ? 'WhatsApp ✅ ' : 'WhatsApp — ') +
                (TEM_TG ? 'Telegram ✅' : 'Telegram —'));
-  notificar('🤖 Money Ativado — te aviso compras, vendas, pausas e troca de modo 🔔');
+  notificar('🚀 no ar — te aviso compras, vendas, pausas e troca de modo 🔔');
   let zapUltimoT = Date.now(), ultimoBeat = Date.now(), ultimoResumoDia = '';
   setInterval(async () => {
     try {
@@ -2272,7 +2366,7 @@ if (!TEM_ZAP && !TEM_TG) {
       if (agora - ultimoBeat >= 12 * 3600 * 1000) {
         ultimoBeat = agora;
         const pausadas = TIME.filter(i => i.pausado).map(i => i.nome);
-        await notificar('✍️ ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
+        await notificar('💓 ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
           ' · P&L ' + (state.realizado >= 0 ? '+' : '') + state.realizado.toFixed(4) + ' USDT · ' +
           (state.modoReal ? 'REAL 🔴' : 'SIMULADO') +
           (state.botLigado ? '' : ' · ⚠️ BOT DESLIGADO') +
@@ -2292,7 +2386,8 @@ if (!TEM_ZAP && !TEM_TG) {
           return ia.emoji + ' ' + ia.nome + ': ' + s2.wins + 'W/' + s2.losses + 'L · P&L ' +
             (s2.pnl >= 0 ? '+' : '') + s2.pnl.toFixed(4) + ' USDT' +
             (ia.posicao ? ' · posicionada em ' + ia.posicao.par : '') +
-            (ia.nome === 'MATRIX' && !CONFIG.MATRIX_ATIVA ? ' · desligada' : '');
+            ((ia.nome === 'MATRIX' && !CONFIG.MATRIX_ATIVA) || (ia.nome === 'KELTNER' && !CONFIG.KELTNER_ATIVA) ? ' · desligada' : '') +
+            (ia.nome === 'FALCON' && !CONFIG.FALCON_ATIVO ? ' · aposentado' : '');
         });
         await notificar('📊 Resumo do dia ' + hoje + ' (' + (state.modoReal ? 'REAL' : 'SIMULADO') + ')\n' +
           linhas.join('\n') +
