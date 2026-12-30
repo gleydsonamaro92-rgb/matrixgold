@@ -1,5 +1,12 @@
 // ═══════════════════════════════════════════════════════════
-//  ONYX AI v4.4.0 — server.js
+//  ONYX AI v4.4.1 — server.js
+//  v4.4.1: PLANILHA DIARIA CABE NO IPHONE — tabela com layout
+//  fixo e colunas proporcionais (27/21/13/19,5/19,5%), fontes e
+//  paddings menores, selo HOJE na linha do dia da semana e mini
+//  so com o % de acerto: DIA/W-L/TRADES/P&L/ACUMULADO inteiros
+//  em 360-430px, sem rolagem lateral e sem cortar a direita.
+//  So CSS/HTML da planilha; motor/estrategias/travas/memoria/
+//  placar/PWA INTOCADOS.
 //  v4.4.0: PLANILHA DIARIA no menu lateral — desempenho por dia
 //  (data/W-L/P&L/trades/winrate/acumulado) derivado do historico
 //  persistido, agrupado em America/Fortaleza. So dias com fechamento
@@ -1424,9 +1431,9 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'ONYX AI v4.4.0 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'ONYX AI v4.4.1 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — travas do REAL ativas (stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT, perda dia max ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT, stop algo na OKX); DEMO continua padrao' : 'ausentes — operando em DEMO (SIMULADO)'));
-log('INFO', 'Estrategias v4.4.0: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
+log('INFO', 'Estrategias v4.4.1: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
             ' · FALCON ' + (CONFIG.FALCON_ATIVO ? 'reativado (FALCON_ATIVO=1)' : 'aposentado (placar historico preservado)') +
             ' · MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · filtro 2o fundo mais alto ' + (CONFIG.MATRIX_FUNDO2_ALTO ? 'LIGADO' : 'desligado (MATRIX_FUNDO2_ALTO=0)') +
@@ -1434,7 +1441,7 @@ log('INFO', 'Estrategias v4.4.0: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no l
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v4.4.0 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.4.1 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1657,7 +1664,7 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #btnPower{position:fixed;left:14px;right:14px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:552px;margin:0 auto;padding:15px 10px;background:linear-gradient(180deg,#fbbf24,#f59e0b);color:#1a1002;border:none;font-family:inherit;font-size:15px;font-weight:800;letter-spacing:3px;cursor:pointer;z-index:50;clip-path:polygon(20px 0,100% 0,100% calc(100% - 20px),calc(100% - 20px) 100%,0 100%,0 20px);box-shadow:0 10px 34px rgba(245,158,11,.35)}
 #btnPower.off{background:linear-gradient(180deg,#334155,#1e293b);color:#e2e8f0;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 
-/* v4.4.0: planilha diaria (tela cheia rolavel, mesmo visual) */
+/* v4.4.1: planilha diaria (tela cheia rolavel, mesmo visual) */
 #planilhaDiaria{position:fixed;inset:0;max-width:580px;margin:0 auto;background:radial-gradient(700px 520px at 50% 180px,#0a2f47 0%,#051826 48%,#02070d 100%);z-index:55;display:none;flex-direction:column}
 #planilhaDiaria.aberta{display:flex}
 .pl-topo{flex:none;display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 14px 12px;border-bottom:1px solid rgba(56,189,248,.22);background:rgba(4,16,26,.72)}
@@ -1665,7 +1672,7 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 .pl-titulo{font-size:18px;font-weight:800;letter-spacing:1px;color:#fff;line-height:1.15}
 .pl-titulo span{color:#f59e0b}
 .pl-subtitulo{font-size:11.5px;color:#8fa9bd;margin-top:3px;line-height:1.35}
-#plConteudo{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:14px 12px calc(24px + env(safe-area-inset-bottom))}
+#plConteudo{flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:14px 10px calc(24px + env(safe-area-inset-bottom))}
 .pl-resumo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
 .pl-card{background:rgba(3,15,26,.88);border:1px solid rgba(125,211,252,.18);border-top:2px solid #38bdf8;padding:10px 11px;min-width:0}
 .pl-card.dourado{border-top-color:#f59e0b}
@@ -1673,26 +1680,26 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 .pl-card .valor{font-size:17px;font-weight:800;color:#fff;margin-top:4px;line-height:1.2;overflow-wrap:anywhere}
 .pl-card .detalhe{font-size:11px;color:#8fa9bd;margin-top:3px;line-height:1.35}
 .pl-tabela-caixa{background:rgba(3,15,26,.88);border:1px solid rgba(125,211,252,.18);overflow:hidden}
-.pl-tabela{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.pl-tabela th{font-size:9.5px;letter-spacing:1.4px;color:#38bdf8;text-align:right;padding:9px 7px;border-bottom:1px solid rgba(56,189,248,.28);background:rgba(8,47,73,.42);white-space:nowrap}
+.pl-tabela{width:100%;max-width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.pl-tabela th{font-size:8.5px;letter-spacing:.4px;color:#38bdf8;text-align:right;padding:8px 4px;border-bottom:1px solid rgba(56,189,248,.28);background:rgba(8,47,73,.42);white-space:nowrap;min-width:0;overflow:hidden}
 .pl-tabela th:first-child{text-align:left}
-.pl-tabela td{font-size:11.5px;color:#cbd5e1;text-align:right;padding:9px 7px;border-bottom:1px solid rgba(125,211,252,.1);vertical-align:middle;white-space:nowrap}
+.pl-tabela td{font-size:10.5px;color:#cbd5e1;text-align:right;padding:8px 4px;border-bottom:1px solid rgba(125,211,252,.1);vertical-align:middle;white-space:nowrap;min-width:0;overflow:hidden}
 .pl-tabela td:first-child{text-align:left}
 .pl-tabela tr:last-child td{border-bottom:none}
 .pl-tabela tr.hoje td{background:linear-gradient(90deg,rgba(245,158,11,.24),rgba(245,158,11,.05));color:#fff}
-.pl-dia{font-weight:800;color:#fff}
-.pl-semana,.pl-mini{display:block;font-size:10px;color:#8fa9bd;margin-top:2px;font-weight:500}
-.pl-hoje-selo{display:inline-block;margin-left:5px;padding:1px 5px;border:1px solid rgba(245,158,11,.65);color:#fbbf24;font-size:8.5px;font-weight:800;letter-spacing:1px;vertical-align:1px}
+.pl-dia{font-size:11px;font-weight:800;color:#fff}
+.pl-semana,.pl-mini{display:block;font-size:9.5px;color:#8fa9bd;margin-top:2px;font-weight:500;white-space:nowrap;overflow:hidden}
+.pl-hoje-selo{display:inline-block;margin-left:4px;padding:0 4px;border:1px solid rgba(245,158,11,.65);color:#fbbf24;font-size:8px;font-weight:800;letter-spacing:.6px;vertical-align:1px}
 .pl-nota{font-size:11px;line-height:1.55;color:#8fa9bd;margin:12px 2px 0}
 .pl-vazio{padding:24px 14px;text-align:center;color:#8fa9bd;font-size:12.5px;line-height:1.5}
-@media(max-width:360px){.pl-tabela th,.pl-tabela td{padding-left:5px;padding-right:5px;font-size:11px}.pl-card .valor{font-size:15px}}
+@media(max-width:360px){.pl-tabela th,.pl-tabela td{padding-left:3px;padding-right:3px}.pl-tabela td{font-size:10px}.pl-dia{font-size:10.5px}.pl-card .valor{font-size:15px}}
 </style></head>
 `;
 const PAINEL_CORPO = `<body>
 <div id="login">
   <img class="logo-login" src="${LOGO_ONYX_AI}" alt="Logo ONYX AI">
   <h1>ONYX<span> AI</span></h1>
-  <p>ONYX AI v4.4.0 · MATRIXGOLD · acesso restrito</p>
+  <p>ONYX AI v4.4.1 · MATRIXGOLD · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1712,7 +1719,7 @@ const PAINEL_CORPO = `<body>
       <img class="gv-logo" src="${LOGO_ONYX_AI}" alt="Logo ONYX AI">
       <div>
         <div class="gv-marca">ONYX<span> AI</span></div>
-        <div class="gv-versao">MATRIXGOLD · v4.4.0</div>
+        <div class="gv-versao">MATRIXGOLD · v4.4.1</div>
       </div>
     </div>
     <div class="gv-itens">
@@ -1748,7 +1755,7 @@ const PAINEL_CORPO = `<body>
         <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
         <div>Placar <b id="menuWl">—</b></div>
         <div>Radar <b id="menuRadar">—</b> · Ciclo <b id="menuCiclo">—</b></div>
-        <div>ONYX AI v4.4.0 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
+        <div>ONYX AI v4.4.1 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
       </div>
     </div>
     <div class="gv-rodape">
@@ -1927,15 +1934,17 @@ function pintarPlanilha(d){
   if(!d.dias.length || !(r.diasComTrades > 0)){
     html += '<div class="pl-tabela-caixa"><div class="pl-vazio">Nenhum fechamento registrado ainda.<br>Quando uma IA vender, o dia aparece aqui.</div></div>';
   } else {
-    html += '<div class="pl-tabela-caixa"><table class="pl-tabela"><thead><tr>' +
+    html += '<div class="pl-tabela-caixa"><table class="pl-tabela">' +
+      '<colgroup><col style="width:27%"><col style="width:21%"><col style="width:13%"><col style="width:19.5%"><col style="width:19.5%"></colgroup>' +
+      '<thead><tr>' +
       '<th>DIA</th><th>W/L</th><th>TRADES</th><th>P&amp;L USDT</th><th>ACUM.</th>' +
       '</tr></thead><tbody>' + d.dias.map(function(x){
         return '<tr' + (x.hoje ? ' class="hoje"' : '') + '>' +
           '<td><span class="pl-dia">' + esc(x.data) + '</span>' +
-            (x.hoje ? '<span class="pl-hoje-selo">HOJE</span>' : '') +
-            '<span class="pl-semana">' + esc(x.diaSemana) + '</span></td>' +
+            '<span class="pl-semana">' + esc(x.diaSemana) +
+            (x.hoje ? '<span class="pl-hoje-selo">HOJE</span>' : '') + '</span></td>' +
           '<td><b>' + x.wins + 'W/' + x.losses + 'L</b><span class="pl-mini">' +
-            (x.winrate == null ? '—' : Number(x.winrate).toFixed(1).replace('.', ',') + '% acerto') + '</span></td>' +
+            (x.winrate == null ? '—' : Number(x.winrate).toFixed(1).replace('.', ',') + '%') + '</span></td>' +
           '<td>' + x.trades + '</td>' +
           '<td><b class="' + cor(x.pnl) + '">' + usdtSinal(x.pnl) + '</b></td>' +
           '<td class="' + cor(x.acumulado) + '">' + usdtSinal(x.acumulado) + '</td></tr>';
@@ -2348,7 +2357,7 @@ function resultadoDoDia() {
   };
 }
 
-// v4.4.0 — PLANILHA DIARIA: mesma fonte do placar (vendas realizadas
+// v4.4.1 — PLANILHA DIARIA: mesma fonte do placar (vendas realizadas
 // do historico persistido), agrupadas por dia em America/Fortaleza.
 // So dias com fechamento (+ hoje, mesmo zerado, em destaque). O
 // historico guarda ate 1000 registros de compra/venda; a tela avisa
@@ -2463,7 +2472,7 @@ const server = http.createServer(async (req, res) => {
         porteiro: porteiroStats, serie: state.Serie.slice(-60),
         estatisticas: estatisticas(),
         dia: resultadoDoDia(), // v4.0.0: card Resultado do dia
-        planilhaDiaria: planilhaDiaria(), // v4.4.0: planilha por dia
+        planilhaDiaria: planilhaDiaria(), // v4.4.1: planilha por dia
         saldoReal: (CHAVES_OK && state.saldoReal) ? { usdt: state.saldoReal.usdt,
           disponivel: state.saldoReal.disponivel, erro: state.saldoReal.erro } : null,
         travasReal: { stakeMax: CONFIG.REAL_STAKE_MAX_USDT,
@@ -2585,7 +2594,7 @@ if (!TEM_ZAP && !TEM_TG) {
 } else {
   log('INFO', 'Notificações ligadas: ' + (TEM_ZAP ? 'WhatsApp ✅ ' : 'WhatsApp — ') +
                (TEM_TG ? 'Telegram ✅' : 'Telegram —'));
-  notificar('🚀 no ar — te aviso compras, vendas, pausas e troca de modo 🔔');
+  notificar('🤖 Ligado — te aviso compras, vendas, pausas e troca de modo 🔔');
   let zapUltimoT = Date.now(), ultimoBeat = Date.now(), ultimoResumoDia = '';
   setInterval(async () => {
     try {
@@ -2597,7 +2606,7 @@ if (!TEM_ZAP && !TEM_TG) {
       if (agora - ultimoBeat >= 12 * 3600 * 1000) {
         ultimoBeat = agora;
         const pausadas = TIME.filter(i => i.pausado).map(i => i.nome);
-        await notificar('💓 ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
+        await notificar('✍️ ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
           ' · P&L ' + (state.realizado >= 0 ? '+' : '') + state.realizado.toFixed(4) + ' USDT · ' +
           (state.modoReal ? 'REAL 🔴' : 'SIMULADO') +
           (state.botLigado ? '' : ' · ⚠️ BOT DESLIGADO') +
