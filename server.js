@@ -1,5 +1,11 @@
 // ═══════════════════════════════════════════════════════════
-//  ONYX AI v4.4.1 — server.js
+//  ONYX AI v4.4.2 — server.js
+//  v4.4.2: ENQUADRAMENTO NO IPHONE (app tela de inicio + Safari) —
+//  fundo escuro no html/body (nunca faixa branca), safe-area no
+//  topo/gaveta/login, altura 100vh->100dvh com fallback, input do
+//  login em 16px (iOS nao da zoom automatico ao tocar no campo,
+//  zoom que ficava preso e cortava o cabecalho) e
+//  text-size-adjust/overscroll travados. So CSS do painel.
 //  v4.4.1: PLANILHA DIARIA CABE NO IPHONE — tabela com layout
 //  fixo e colunas proporcionais (27/21/13/19,5/19,5%), fontes e
 //  paddings menores, selo HOJE na linha do dia da semana e mini
@@ -1431,9 +1437,9 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'ONYX AI v4.4.1 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'ONYX AI v4.4.2 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — travas do REAL ativas (stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT, perda dia max ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT, stop algo na OKX); DEMO continua padrao' : 'ausentes — operando em DEMO (SIMULADO)'));
-log('INFO', 'Estrategias v4.4.1: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
+log('INFO', 'Estrategias v4.4.2: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
             ' · FALCON ' + (CONFIG.FALCON_ATIVO ? 'reativado (FALCON_ATIVO=1)' : 'aposentado (placar historico preservado)') +
             ' · MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · filtro 2o fundo mais alto ' + (CONFIG.MATRIX_FUNDO2_ALTO ? 'LIGADO' : 'desligado (MATRIX_FUNDO2_ALTO=0)') +
@@ -1441,7 +1447,7 @@ log('INFO', 'Estrategias v4.4.1: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no l
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v4.4.1 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.4.2 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1528,16 +1534,16 @@ const MANIFEST_ONYX = JSON.stringify({
 const PAINEL_HEAD = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#02070d"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ONYX AI"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><title>ONYX AI</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;width:100%;max-width:100%;height:100%;overflow:hidden}
-body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,#02070d 100%);color:#e6f2fa;font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;font-size:13px;height:100dvh}
-#app{width:100%;max-width:580px;margin:0 auto;overflow:hidden;height:100dvh}
-#login{background:rgba(6,24,38,.92);border:1px solid rgba(56,189,248,.4);border-radius:8px;padding:20px 24px 24px;max-width:400px;margin:5dvh 16px;max-height:94dvh;overflow-y:auto;text-align:center;box-shadow:0 0 60px rgba(34,211,238,.2)}
-@media(min-width:440px){#login{margin:5dvh auto}}
+html,body{margin:0;padding:0;width:100%;max-width:100%;height:100%;overflow:hidden;background:#02070d;overscroll-behavior:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,#02070d 100%);color:#e6f2fa;font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;font-size:13px;background-color:#02070d;height:100vh;height:100dvh}
+#app{width:100%;max-width:580px;margin:0 auto;overflow:hidden;background:#02070d;height:100vh;height:100dvh}
+#login{background:rgba(6,24,38,.92);border:1px solid rgba(56,189,248,.4);border-radius:8px;padding:20px 24px 24px;max-width:400px;margin:calc(5dvh + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));max-height:calc(94dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;text-align:center;box-shadow:0 0 60px rgba(34,211,238,.2)}
+@media(min-width:440px){#login{margin:calc(5dvh + env(safe-area-inset-top)) auto calc(16px + env(safe-area-inset-bottom))}}
 .logo-login{display:block;width:min(176px,58vw);aspect-ratio:1;object-fit:cover;margin:0 auto 12px;border-radius:18px;border:1px solid rgba(245,158,11,.38);box-shadow:0 0 34px rgba(245,158,11,.24),0 0 54px rgba(56,189,248,.16)}
 #login h1{color:#fff;letter-spacing:5px;font-size:22px;margin:0 0 4px}
 #login h1 span{color:#f59e0b}
 #login p{color:#8fb3cc;font-size:12px;margin:0 0 16px}
-#login input{width:100%;padding:13px;background:#020b14;border:1px solid rgba(125,211,252,.4);border-radius:6px;color:#fff;font-family:inherit;font-size:14px;text-align:center}
+#login input{width:100%;padding:13px;background:#020b14;border:1px solid rgba(125,211,252,.4);border-radius:6px;color:#fff;font-family:inherit;font-size:16px;text-align:center}
 #login button{margin-top:12px;width:100%;padding:14px;background:linear-gradient(180deg,#fbbf24,#f59e0b);color:#1a1002;border:none;font-family:inherit;font-weight:900;letter-spacing:2px;cursor:pointer;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
 #login button:disabled{opacity:.6}
 #app{display:none}
@@ -1545,9 +1551,9 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #topo,#avisoReal,#aviso,#ticker,#palco,#sessao,.abas{flex:none}
 /* v4.1.4: so o conteudo da aba rola (flex:1 + min-height:0 dentro do
    #app.aberto em coluna); padding inferior reserva o botao fixo */
-#conteudoAbas{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding-bottom:104px;position:relative;z-index:1}
+#conteudoAbas{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding-bottom:calc(104px + env(safe-area-inset-bottom));position:relative;z-index:1}
 /* topo fino igual a foto */
-#topo{display:flex;align-items:center;gap:10px;padding:8px 14px 6px;background:rgba(4,16,26,.65)}
+#topo{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 14px 6px;background:rgba(4,16,26,.65)}
 #btnMenu{background:none;border:none;color:#38bdf8;font-size:18px;cursor:pointer;padding:2px 4px;line-height:1}
 #seloModo{background:rgba(8,47,73,.5);border:1px solid rgba(125,211,252,.55);color:#e0f2fe;border-radius:7px;padding:6px 13px;font-family:inherit;font-size:12px;letter-spacing:2px;cursor:pointer}
 #seloModo.real{border-color:#f87171;color:#fecaca;background:rgba(127,29,29,.45)}
@@ -1564,7 +1570,7 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #gavetaFundo.aberta{opacity:1;pointer-events:auto}
 #menuGaveta{position:fixed;top:0;left:0;bottom:0;width:min(78vw,340px);background:#04121f;border-right:1px solid rgba(56,189,248,.35);z-index:61;transform:translateX(-105%);transition:transform .28s ease;display:flex;flex-direction:column;overflow-y:auto;-webkit-overflow-scrolling:touch;box-shadow:18px 0 44px rgba(0,0,0,.55)}
 #menuGaveta.aberta{transform:translateX(0)}
-.gv-topo{display:flex;align-items:center;gap:12px;padding:18px 18px 16px;border-bottom:1px solid rgba(56,189,248,.18)}
+.gv-topo{display:flex;align-items:center;gap:12px;padding:calc(18px + env(safe-area-inset-top)) 18px 16px calc(18px + env(safe-area-inset-left));border-bottom:1px solid rgba(56,189,248,.18)}
 .gv-logo{flex:none;width:48px;height:48px;object-fit:cover;border-radius:11px;border:1px solid rgba(245,158,11,.38);box-shadow:0 0 18px rgba(245,158,11,.22)}
 .gv-marca{font-weight:800;letter-spacing:4px;color:#fff;font-size:16px}
 .gv-marca span{color:#f59e0b}
@@ -1699,7 +1705,7 @@ const PAINEL_CORPO = `<body>
 <div id="login">
   <img class="logo-login" src="${LOGO_ONYX_AI}" alt="Logo ONYX AI">
   <h1>ONYX<span> AI</span></h1>
-  <p>ONYX AI v4.4.1 · MATRIXGOLD · acesso restrito</p>
+  <p>ONYX AI v4.4.2 · MATRIXGOLD · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1719,7 +1725,7 @@ const PAINEL_CORPO = `<body>
       <img class="gv-logo" src="${LOGO_ONYX_AI}" alt="Logo ONYX AI">
       <div>
         <div class="gv-marca">ONYX<span> AI</span></div>
-        <div class="gv-versao">MATRIXGOLD · v4.4.1</div>
+        <div class="gv-versao">MATRIXGOLD · v4.4.2</div>
       </div>
     </div>
     <div class="gv-itens">
@@ -1755,7 +1761,7 @@ const PAINEL_CORPO = `<body>
         <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
         <div>Placar <b id="menuWl">—</b></div>
         <div>Radar <b id="menuRadar">—</b> · Ciclo <b id="menuCiclo">—</b></div>
-        <div>ONYX AI v4.4.1 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
+        <div>ONYX AI v4.4.2 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
       </div>
     </div>
     <div class="gv-rodape">
@@ -2594,7 +2600,7 @@ if (!TEM_ZAP && !TEM_TG) {
 } else {
   log('INFO', 'Notificações ligadas: ' + (TEM_ZAP ? 'WhatsApp ✅ ' : 'WhatsApp — ') +
                (TEM_TG ? 'Telegram ✅' : 'Telegram —'));
-  notificar('🤖 Ligado — te aviso compras, vendas, pausas e troca de modo 🔔');
+  notificar('🚀 no ar — te aviso compras, vendas, pausas e troca de modo 🔔');
   let zapUltimoT = Date.now(), ultimoBeat = Date.now(), ultimoResumoDia = '';
   setInterval(async () => {
     try {
@@ -2606,7 +2612,7 @@ if (!TEM_ZAP && !TEM_TG) {
       if (agora - ultimoBeat >= 12 * 3600 * 1000) {
         ultimoBeat = agora;
         const pausadas = TIME.filter(i => i.pausado).map(i => i.nome);
-        await notificar('✍️ ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
+        await notificar('🤖 Ligado!! ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
           ' · P&L ' + (state.realizado >= 0 ? '+' : '') + state.realizado.toFixed(4) + ' USDT · ' +
           (state.modoReal ? 'REAL 🔴' : 'SIMULADO') +
           (state.botLigado ? '' : ' · ⚠️ BOT DESLIGADO') +
