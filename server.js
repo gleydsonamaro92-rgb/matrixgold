@@ -1,5 +1,12 @@
 // ═══════════════════════════════════════════════════════════
-//  ONYX AI v4.5.1 — server.js
+//  ONYX AI v4.5.2 — server.js
+//  v4.5.2: ROLAGEM DA PAGINA INTEIRA — topo/ticker/modulos/nucleo/
+//  sessao/abas/conteudo rolam juntos numa unica area (#app); so o
+//  botao LIGAR/DESLIGAR ROBO fica fixo no rodape (gaveta e planilha
+//  seguem fixas por cima). Trocar de aba alinha as abas no topo da
+//  rolagem. Gesto vertical rola a pagina mesmo sobre o grafico;
+//  horizontal sobre o grafico move as velas. So CSS/JS do painel;
+//  motor/estrategias/VULCAN/travas/memoria/Telegram/PWA INTOCADOS.
 //  v4.5.1: GRAFICO CABE E ROLA NO IPHONE — espacador interno no
 //  fim da area rolavel (o Safari ignora o padding-bottom do
 //  conteiner de rolagem e o grafico ficava atras do botao fixo),
@@ -1456,9 +1463,9 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'ONYX AI v4.5.1 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'ONYX AI v4.5.2 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — travas do REAL ativas (stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT, perda dia max ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT, stop algo na OKX); DEMO continua padrao' : 'ausentes — operando em DEMO (SIMULADO)'));
-log('INFO', 'Estrategias v4.5.1: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
+log('INFO', 'Estrategias v4.5.2: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
             ' · FALCON ' + (CONFIG.FALCON_ATIVO ? 'reativado (FALCON_ATIVO=1)' : 'aposentado (placar historico preservado)') +
             ' · MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · filtro 2o fundo mais alto ' + (CONFIG.MATRIX_FUNDO2_ALTO ? 'LIGADO' : 'desligado (MATRIX_FUNDO2_ALTO=0)') +
@@ -1466,7 +1473,7 @@ log('INFO', 'Estrategias v4.5.1: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no l
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v4.5.1 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.5.2 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1566,11 +1573,13 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #login button{margin-top:12px;width:100%;padding:14px;background:linear-gradient(180deg,#fbbf24,#f59e0b);color:#1a1002;border:none;font-family:inherit;font-weight:900;letter-spacing:2px;cursor:pointer;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
 #login button:disabled{opacity:.6}
 #app{display:none}
-#app.aberto{display:flex;flex-direction:column}
-#topo,#avisoReal,#aviso,#ticker,#palco,#sessao,.abas{flex:none}
-/* v4.1.4: so o conteudo da aba rola (flex:1 + min-height:0 dentro do
-   #app.aberto em coluna); padding inferior reserva o botao fixo */
-#conteudoAbas{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding-bottom:8px;position:relative;z-index:1}
+/* v4.5.2: UMA rolagem so, a pagina inteira — topo, ticker, modulos,
+   nucleo, sessao, abas e conteudo rolam juntos dentro do #app.
+   So o botao LIGAR/DESLIGAR fica fixo (position:fixed); gaveta e
+   planilha tambem sao fixas por cima e nao rolam com a pagina. */
+#app.aberto{display:block;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none}
+#app.aberto::-webkit-scrollbar{display:none}
+#conteudoAbas{overflow:visible;padding-bottom:8px;position:relative;z-index:1}
 /* v4.5.1: o Safari ignora/clipa o padding-bottom do conteiner de
    rolagem, entao a reserva do botao fixo (altura ~48px + bottom
    12px + safe-area) vai num espacador DENTRO do conteudo: o fim
@@ -1590,9 +1599,9 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #saldoValor{font-size:19px;font-weight:800;color:#fff;line-height:1.15;white-space:nowrap}
 /* v4.1.5: gaveta lateral igual a foto — desliza da esquerda (~78%),
    fundo do painel escurecido atras, fecha tocando fora ou no item */
-#gavetaFundo{position:fixed;inset:0;background:rgba(0,4,10,.62);opacity:0;pointer-events:none;transition:opacity .25s;z-index:60}
+#gavetaFundo{position:fixed;inset:0;touch-action:none;background:rgba(0,4,10,.62);opacity:0;pointer-events:none;transition:opacity .25s;z-index:60}
 #gavetaFundo.aberta{opacity:1;pointer-events:auto}
-#menuGaveta{position:fixed;top:0;left:0;bottom:0;width:min(78vw,340px);background:#04121f;border-right:1px solid rgba(56,189,248,.35);z-index:61;transform:translateX(-105%);transition:transform .28s ease;display:flex;flex-direction:column;overflow-y:auto;-webkit-overflow-scrolling:touch;box-shadow:18px 0 44px rgba(0,0,0,.55)}
+#menuGaveta{position:fixed;top:0;left:0;bottom:0;width:min(78vw,340px);background:#04121f;border-right:1px solid rgba(56,189,248,.35);z-index:61;transform:translateX(-105%);transition:transform .28s ease;display:flex;flex-direction:column;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;box-shadow:18px 0 44px rgba(0,0,0,.55)}
 #menuGaveta.aberta{transform:translateX(0)}
 .gv-topo{display:flex;align-items:center;gap:12px;padding:calc(18px + env(safe-area-inset-top)) 18px 16px calc(18px + env(safe-area-inset-left));border-bottom:1px solid rgba(56,189,248,.18)}
 .gv-logo{flex:none;width:48px;height:48px;object-fit:cover;border-radius:11px;border:1px solid rgba(245,158,11,.38);box-shadow:0 0 18px rgba(245,158,11,.22)}
@@ -1708,14 +1717,14 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #btnPower.off{background:linear-gradient(180deg,#334155,#1e293b);color:#e2e8f0;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 
 /* v4.4.1: planilha diaria (tela cheia rolavel, mesmo visual) */
-#planilhaDiaria{position:fixed;inset:0;max-width:580px;margin:0 auto;background:radial-gradient(700px 520px at 50% 180px,#0a2f47 0%,#051826 48%,#02070d 100%);z-index:55;display:none;flex-direction:column}
+#planilhaDiaria{position:fixed;inset:0;overscroll-behavior:contain;max-width:580px;margin:0 auto;background:radial-gradient(700px 520px at 50% 180px,#0a2f47 0%,#051826 48%,#02070d 100%);z-index:55;display:none;flex-direction:column}
 #planilhaDiaria.aberta{display:flex}
 .pl-topo{flex:none;display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 14px 12px;border-bottom:1px solid rgba(56,189,248,.22);background:rgba(4,16,26,.72)}
 #plVoltar{flex:none;background:rgba(8,47,73,.55);border:1px solid rgba(125,211,252,.5);color:#e0f2fe;border-radius:8px;padding:9px 12px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .pl-titulo{font-size:18px;font-weight:800;letter-spacing:1px;color:#fff;line-height:1.15}
 .pl-titulo span{color:#f59e0b}
 .pl-subtitulo{font-size:11.5px;color:#8fa9bd;margin-top:3px;line-height:1.35}
-#plConteudo{flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:14px 10px calc(24px + env(safe-area-inset-bottom))}
+#plConteudo{flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding:14px 10px calc(24px + env(safe-area-inset-bottom))}
 .pl-resumo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
 .pl-card{background:rgba(3,15,26,.88);border:1px solid rgba(125,211,252,.18);border-top:2px solid #38bdf8;padding:10px 11px;min-width:0}
 .pl-card.dourado{border-top-color:#f59e0b}
@@ -1742,7 +1751,7 @@ const PAINEL_CORPO = `<body>
 <div id="login">
   <img class="logo-login" src="${LOGO_ONYX_AI}" alt="Logo ONYX AI">
   <h1>ONYX<span> AI</span></h1>
-  <p>ONYX AI v4.5.1 · MATRIXGOLD · acesso restrito</p>
+  <p>ONYX AI v4.5.2 · MATRIXGOLD · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1762,7 +1771,7 @@ const PAINEL_CORPO = `<body>
       <img class="gv-logo" src="${LOGO_ONYX_AI}" alt="Logo ONYX AI">
       <div>
         <div class="gv-marca">ONYX<span> AI</span></div>
-        <div class="gv-versao">MATRIXGOLD · v4.5.1</div>
+        <div class="gv-versao">MATRIXGOLD · v4.5.2</div>
       </div>
     </div>
     <div class="gv-itens">
@@ -1798,7 +1807,7 @@ const PAINEL_CORPO = `<body>
         <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
         <div>Placar <b id="menuWl">—</b></div>
         <div>Radar <b id="menuRadar">—</b> · Ciclo <b id="menuCiclo">—</b></div>
-        <div>ONYX AI v4.5.1 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
+        <div>ONYX AI v4.5.2 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
       </div>
     </div>
     <div class="gv-rodape">
@@ -1837,7 +1846,7 @@ const PAINEL_CORPO = `<body>
     <div id="sessaoContagem">--:--:--</div>
   </div>
 
-  <div class="abas">
+  <div class="abas" id="abas">
     <button class="aba ativa" id="abaHoje" onclick="mostrarAba('Hoje')">Hoje</button>
     <button class="aba" id="abaOrdens" onclick="mostrarAba('Ordens')">Ordens</button>
     <button class="aba" id="abaAtividade" onclick="mostrarAba('Atividade')">Atividade</button>
@@ -1938,7 +1947,14 @@ function mostrarAba(n){
     $('aba'+a).classList.toggle('ativa', a===n);
     $('painel'+a).classList.toggle('ativo', a===n);
   });
-  var c = $('conteudoAbas'); if(c) c.scrollTop = 0;
+  // v4.5.2: pagina inteira rola — trocar de aba alinha as abas no
+  // topo da area visivel, pra o conteudo novo aparecer de cara.
+  var app = $('app'), abas = $('abas');
+  if(app && abas && typeof abas.offsetTop === 'number'){
+    var destino = Math.max(0, abas.offsetTop - 8);
+    if(app.scrollTo) app.scrollTo({ top: destino, behavior: 'smooth' });
+    else app.scrollTop = destino;
+  }
 }
 function alternarMenu(){
   var aberta = $('menuGaveta').classList.contains('aberta');
