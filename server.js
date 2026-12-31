@@ -1,5 +1,15 @@
 // ═══════════════════════════════════════════════════════════
-//  ONYX AI v4.4.2 — server.js
+//  ONYX AI v4.5.0 — server.js
+//  v4.5.0: GRAFICO DE CANDLES AO VIVO na aba Hoje, no lugar da
+//  linha verde da curva do dia (planilha diaria continua). Candles
+//  reais da OKX publica (200 velas, cache curto de 8s, timeout 5s,
+//  rota autenticada /api/grafico), cores OKX (alta #A3E635, baixa
+//  #F6468B), par da posicao aberta mais recente por padrao + chips
+//  (posicoes/melhor oportunidade/BTC), timeframes 1m/5m/15m/1h,
+//  marcacoes de entrada/saida das IAs, linhas de entrada/preco
+//  atual e pan por toque/mouse com botao voltar ao vivo. Sem
+//  pinch-zoom nesta versao. Motor/estrategias/VULCAN/travas/
+//  memoria/Telegram/PWA/enquadramento iPhone INTOCADOS.
 //  v4.4.2: ENQUADRAMENTO NO IPHONE (app tela de inicio + Safari) —
 //  fundo escuro no html/body (nunca faixa branca), safe-area no
 //  topo/gaveta/login, altura 100vh->100dvh com fallback, input do
@@ -1437,9 +1447,9 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'ONYX AI v4.4.2 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'ONYX AI v4.5.0 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — travas do REAL ativas (stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT, perda dia max ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT, stop algo na OKX); DEMO continua padrao' : 'ausentes — operando em DEMO (SIMULADO)'));
-log('INFO', 'Estrategias v4.4.2: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
+log('INFO', 'Estrategias v4.5.0: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
             ' · FALCON ' + (CONFIG.FALCON_ATIVO ? 'reativado (FALCON_ATIVO=1)' : 'aposentado (placar historico preservado)') +
             ' · MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · filtro 2o fundo mais alto ' + (CONFIG.MATRIX_FUNDO2_ALTO ? 'LIGADO' : 'desligado (MATRIX_FUNDO2_ALTO=0)') +
@@ -1447,7 +1457,7 @@ log('INFO', 'Estrategias v4.4.2: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no l
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v4.4.2 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.5.0 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1655,8 +1665,20 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 .titulo-secao{font-size:11px;font-weight:800;letter-spacing:3.5px;color:#38bdf8;margin:0 0 8px}
 #diaPnlGrande{font-size:32px;font-weight:800;color:#fff;line-height:1.1}
 #diaMetaTexto{color:#9db4c6;font-size:13px;margin-top:6px}
-#curvaDia{width:100%;height:96px;display:block;margin-top:10px}
-#curvaVazia{color:#7d99b0;font-size:12px;text-align:center;padding:26px 0 8px}
+/* v4.5.0: grafico de candles ao vivo (substitui a curva do dia) */
+#graficoCaixa{width:100%;max-width:100%;min-width:0;margin-top:12px;background:rgba(3,15,26,.88);border:1px solid rgba(125,211,252,.18);padding:10px 8px 8px;overflow:hidden}
+.grafico-topo{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
+.grafico-titulo{font-size:10.5px;font-weight:800;letter-spacing:2.4px;color:#38bdf8;white-space:nowrap}
+#graficoStatus{min-width:0;text-align:right;font-size:11px;color:#a9c6dc;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#graficoStatus b{color:#fff}
+.grafico-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;min-width:0}
+.grafico-chip{flex:0 1 auto;max-width:100%;min-width:0;background:rgba(8,47,73,.5);border:1px solid rgba(125,211,252,.32);color:#cbd5e1;border-radius:999px;padding:6px 9px;font-family:inherit;font-size:11px;font-weight:700;line-height:1.15;cursor:pointer;overflow-wrap:anywhere}
+.grafico-chip.ativo{background:rgba(245,158,11,.22);border-color:#f59e0b;color:#fff}
+.grafico-chip.tf.ativo{background:rgba(56,189,248,.22);border-color:#38bdf8}
+.grafico-chip:disabled{opacity:.42;cursor:default}
+#graficoCandles{width:100%;max-width:100%;height:218px;display:block;margin-top:8px;background:#03101c;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none}
+#graficoCandles.arrastando{cursor:grabbing}
+#graficoRodape{min-height:16px;margin-top:6px;font-size:10.5px;line-height:1.45;color:#7d99b0;overflow-wrap:anywhere}
 .linha{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid rgba(125,211,252,.1);font-size:12px;color:#a9c6dc}
 .linha:last-child{border-bottom:none}
 .linha b{color:#fff;text-align:right}
@@ -1705,7 +1727,7 @@ const PAINEL_CORPO = `<body>
 <div id="login">
   <img class="logo-login" src="${LOGO_ONYX_AI}" alt="Logo ONYX AI">
   <h1>ONYX<span> AI</span></h1>
-  <p>ONYX AI v4.4.2 · MATRIXGOLD · acesso restrito</p>
+  <p>ONYX AI v4.5.0 · MATRIXGOLD · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1725,7 +1747,7 @@ const PAINEL_CORPO = `<body>
       <img class="gv-logo" src="${LOGO_ONYX_AI}" alt="Logo ONYX AI">
       <div>
         <div class="gv-marca">ONYX<span> AI</span></div>
-        <div class="gv-versao">MATRIXGOLD · v4.4.2</div>
+        <div class="gv-versao">MATRIXGOLD · v4.5.0</div>
       </div>
     </div>
     <div class="gv-itens">
@@ -1761,7 +1783,7 @@ const PAINEL_CORPO = `<body>
         <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
         <div>Placar <b id="menuWl">—</b></div>
         <div>Radar <b id="menuRadar">—</b> · Ciclo <b id="menuCiclo">—</b></div>
-        <div>ONYX AI v4.4.2 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
+        <div>ONYX AI v4.5.0 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
       </div>
     </div>
     <div class="gv-rodape">
@@ -1811,8 +1833,16 @@ const PAINEL_CORPO = `<body>
     <p class="titulo-secao">RESULTADO DE HOJE</p>
     <div id="diaPnlGrande">US$ —</div>
     <div id="diaMetaTexto">—</div>
-    <canvas id="curvaDia" width="520" height="118"></canvas>
-    <div id="curvaVazia" style="display:none">A curva começa na primeira ordem do dia.</div>
+    <div id="graficoCaixa">
+      <div class="grafico-topo">
+        <div class="grafico-titulo">GRÁFICO AO VIVO</div>
+        <div id="graficoStatus">carregando candles…</div>
+      </div>
+      <div class="grafico-chips" id="graficoPares"></div>
+      <div class="grafico-chips" id="graficoTempos"></div>
+      <canvas id="graficoCandles" width="724" height="436" role="img" aria-label="Gráfico de candles do par selecionado"></canvas>
+      <div id="graficoRodape">Arraste o gráfico para ver velas anteriores.</div>
+    </div>
     <div id="hojeDetalhes" style="margin-top:10px"></div>
   </div>
   <div class="painel" id="painelOrdens">
@@ -2199,7 +2229,8 @@ function pintarHoje(s){
   } else {
     $('diaMetaTexto').textContent = 'Meta do dia desligada (META_DIA_USDT)';
   }
-  pintarCurva(dia.curva || []);
+  sincronizarGrafico(s);
+  atualizarGrafico(false);
   var st = s.estatisticas || {};
   var g = s.gerenciamento || {};
   function linha(rotulo, valor){ return '<div class="linha"><span>' + rotulo + '</span><b>' + valor + '</b></div>'; }
@@ -2214,36 +2245,304 @@ function pintarHoje(s){
     linha('Trailing stop', g.trailingAtivaPct == null ? '—' : ('arma +' + g.trailingAtivaPct + '%, realiza -' + g.trailingQuedaPct + '% do topo')) +
     linha('Filtro de qualidade', g.volumeMin == null ? '—' : ('vol ≥ ' + Number(g.volumeMin).toLocaleString('pt-BR') + ' · spread ≤ ' + g.spreadMax + '%'));
 }
-function pintarCurva(curva){
-  var cv = $('curvaDia');
-  var vazia = $('curvaVazia');
-  if(!cv) return;
-  if(!curva.length){ cv.style.display = 'none'; vazia.style.display = 'block'; return; }
-  cv.style.display = 'block'; vazia.style.display = 'none';
-  var larg = cv.clientWidth || 520, alt = 118, dpr = window.devicePixelRatio || 1;
-  if(cv.width !== Math.round(larg * dpr)){ cv.width = larg * dpr; cv.height = alt * dpr; }
+// v4.5.0 — grafico de candles ao vivo. Dados da rota autenticada
+// /api/grafico; o painel atualiza junto do refresh de 5s, mas uma
+// falha/lentidao da OKX nao apaga o ultimo grafico bom da tela.
+var grafico = { par:null, tf:'15m', dados:null, opcoes:[], manual:false,
+  desloc:0, seguindo:true, carregando:false, chaveBusca:'', erro:'',
+  slot:6, visiveis:52, maxDesloc:0, arrastando:false, inicioX:0, inicioDesloc:0,
+  controlador:null };
+function rotuloParGrafico(par){ return String(par || '').replace('-USDT', '/USDT'); }
+function opcoesGraficoLocais(s){
+  var opcoes = [], vistos = {};
+  (s.fichas || []).forEach(function(f){
+    if(f.posicao && !vistos[f.posicao.par]){
+      vistos[f.posicao.par] = true;
+      opcoes.push({ par:f.posicao.par, tipo:'posicao', rotulo:rotuloParGrafico(f.posicao.par) + ' · ' + nomeLimpo(f.nome) });
+    }
+  });
+  if(s.melhor && s.melhor.par && !vistos[s.melhor.par]){
+    vistos[s.melhor.par] = true;
+    opcoes.push({ par:s.melhor.par, tipo:'melhor', rotulo:rotuloParGrafico(s.melhor.par) + ' · melhor' });
+  }
+  if(!vistos['BTC-USDT']) opcoes.push({ par:'BTC-USDT', tipo:'btc', rotulo:'BTC/USDT' });
+  return opcoes;
+}
+function sincronizarGrafico(s){
+  var locais = opcoesGraficoLocais(s);
+  if(!grafico.dados) grafico.opcoes = locais;
+  if(!grafico.par && locais.length) grafico.par = locais[0].par;
+  pintarChipsGrafico();
+  pintarStatusGrafico();
+}
+function pintarChipsGrafico(){
+  var caixaPares = $('graficoPares'), caixaTempos = $('graficoTempos');
+  if(!caixaPares || !caixaTempos) return;
+  var opcoes = grafico.opcoes.slice();
+  if(grafico.par && !opcoes.some(function(o){ return o.par === grafico.par; })){
+    opcoes.unshift({ par:grafico.par, tipo:'manual', rotulo:rotuloParGrafico(grafico.par) });
+  }
+  caixaPares.innerHTML = opcoes.map(function(o){
+    return '<button type="button" class="grafico-chip' + (o.par === grafico.par ? ' ativo' : '') +
+      '" data-par="' + esc(o.par) + '" onclick="escolherParGrafico(this.dataset.par)">' +
+      esc(o.rotulo || rotuloParGrafico(o.par)) + '</button>';
+  }).join('');
+  var tempos = ['1m','5m','15m','1h'].map(function(tf){
+    return '<button type="button" class="grafico-chip tf' + (tf === grafico.tf ? ' ativo' : '') +
+      '" data-tf="' + tf + '" onclick="escolherTfGrafico(this.dataset.tf)">' + tf + '</button>';
+  }).join('');
+  tempos += '<button type="button" class="grafico-chip" id="graficoAoVivo" onclick="voltarAoVivoGrafico()"' +
+    (grafico.desloc > 0 ? '' : ' disabled') + '>● Ao vivo</button>';
+  caixaTempos.innerHTML = tempos;
+}
+function pintarStatusGrafico(){
+  var el = $('graficoStatus'), rodape = $('graficoRodape');
+  if(!el || !rodape) return;
+  var d = grafico.dados;
+  if(d && d.par === grafico.par && d.tf === grafico.tf){
+    var pos = (d.posicoes || []).map(function(p){
+      var v = d.precoAtual && p.entrada ? ((d.precoAtual - p.entrada) / p.entrada * 100) : 0;
+      return nomeLimpo(p.nome) + ' ' + sinal(v) + v.toFixed(2) + '%';
+    }).join(' · ');
+    el.innerHTML = '<b>' + esc(rotuloParGrafico(d.par)) + '</b> · ' + esc(d.tf) +
+      ' · <b>' + fmt(d.precoAtual) + '</b>' + (pos ? '<br>' + esc(pos) : '');
+    var hora = new Date(d.atualizadoEm || Date.now()).toLocaleTimeString('pt-BR',
+      { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+    rodape.textContent = (grafico.desloc > 0
+      ? 'Histórico: ' + grafico.desloc + ' vela(s) atrás do ao vivo. '
+      : 'Ao vivo · arraste para trás/frente para navegar. ') +
+      'Atualizado às ' + hora + (d.stale ? ' · usando último dado bom' : '') +
+      (grafico.erro ? ' · ' + grafico.erro : '');
+  } else {
+    el.textContent = grafico.par ? (rotuloParGrafico(grafico.par) + ' · ' + grafico.tf) : '—';
+    rodape.textContent = grafico.erro || 'Carregando candles da OKX…';
+  }
+}
+function atualizarGrafico(forcar){
+  if(!TOKEN || !grafico.par) return;
+  var chave = grafico.par + '|' + grafico.tf;
+  if(grafico.carregando && grafico.chaveBusca === chave && !forcar) return;
+  if(grafico.controlador) { try { grafico.controlador.abort(); } catch(e) {} }
+  var ctrl = ('AbortController' in window) ? new AbortController() : null;
+  grafico.controlador = ctrl;
+  grafico.carregando = true;
+  grafico.chaveBusca = chave;
+  pintarStatusGrafico();
+  var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 9000) : null;
+  var opcoes = { headers:H() };
+  if(ctrl) opcoes.signal = ctrl.signal;
+  fetch('/api/grafico?par=' + encodeURIComponent(grafico.par) +
+        '&tf=' + encodeURIComponent(grafico.tf), opcoes)
+    .then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){
+        if(!r.ok) throw new Error(j.erro || ('HTTP ' + r.status));
+        return j;
+      });
+    })
+    .then(function(d){
+      if(grafico.chaveBusca !== chave) return;
+      grafico.dados = d;
+      grafico.opcoes = d.opcoes || grafico.opcoes;
+      grafico.erro = d.erro || '';
+      // Sem escolha manual, segue a posicao aberta mais recente. Se ela
+      // mudou desde a primeira leitura, troca uma vez e busca o par certo.
+      if(!grafico.manual && grafico.opcoes.length && grafico.opcoes[0].par !== grafico.par){
+        grafico.par = grafico.opcoes[0].par;
+        grafico.dados = null;
+        grafico.desloc = 0; grafico.seguindo = true;
+        pintarChipsGrafico(); pintarStatusGrafico(); pintarGrafico();
+        atualizarGrafico(true);
+        return;
+      }
+      pintarChipsGrafico(); pintarStatusGrafico(); pintarGrafico();
+    })
+    .catch(function(e){
+      if(grafico.chaveBusca !== chave) return;
+      grafico.erro = (e && e.name === 'AbortError')
+        ? 'OKX demorou; mantendo o último gráfico.'
+        : ('Não consegui atualizar os candles: ' + (e && e.message ? e.message : 'erro de rede'));
+      pintarStatusGrafico();
+      if(!grafico.dados) pintarGrafico();
+    })
+    .then(function(){
+      if(timer) clearTimeout(timer);
+      if(grafico.chaveBusca === chave){
+        grafico.carregando = false;
+        grafico.controlador = null;
+      }
+    });
+}
+function escolherParGrafico(par){
+  if(!par || par === grafico.par) return;
+  grafico.par = par; grafico.manual = true; grafico.dados = null;
+  grafico.desloc = 0; grafico.seguindo = true; grafico.erro = '';
+  pintarChipsGrafico(); pintarStatusGrafico(); pintarGrafico();
+  atualizarGrafico(true);
+}
+function escolherTfGrafico(tf){
+  if(!tf || tf === grafico.tf) return;
+  grafico.tf = tf; grafico.dados = null;
+  grafico.desloc = 0; grafico.seguindo = true; grafico.erro = '';
+  pintarChipsGrafico(); pintarStatusGrafico(); pintarGrafico();
+  atualizarGrafico(true);
+}
+function voltarAoVivoGrafico(){
+  grafico.desloc = 0; grafico.seguindo = true;
+  pintarChipsGrafico(); pintarStatusGrafico(); pintarGrafico();
+}
+function horaGrafico(t, tf){
+  var op = { timeZone:'America/Fortaleza', hour:'2-digit', minute:'2-digit', hour12:false };
+  if(tf === '1h'){ op.day = '2-digit'; op.month = '2-digit'; }
+  return new Intl.DateTimeFormat('pt-BR', op).format(new Date(t));
+}
+function pintarGrafico(){
+  var cv = $('graficoCandles');
+  if(!cv || !cv.getContext) return;
+  var larg = cv.clientWidth || 344, alt = 218, dpr = window.devicePixelRatio || 1;
+  var largPx = Math.round(larg * dpr), altPx = Math.round(alt * dpr);
+  if(cv.width !== largPx || cv.height !== altPx){ cv.width = largPx; cv.height = altPx; }
   var ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, larg, alt);
-  var pts = [{ t: curva[0].t, v: 0 }].concat(curva.map(function(p){ return { t: p.t, v: p.pnlAcum }; }));
-  var min = 0, max = 0;
-  pts.forEach(function(p){ if(p.v < min) min = p.v; if(p.v > max) max = p.v; });
-  var amp = (max - min) || 1; min -= amp * 0.15; max += amp * 0.15; amp = max - min;
-  function X(i){ return 8 + (larg - 16) * (pts.length === 1 ? 0.5 : i / (pts.length - 1)); }
-  function Y(v){ return 8 + (max - v) / amp * (alt - 16); }
-  ctx.strokeStyle = 'rgba(125,211,252,.25)'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(0, Y(0)); ctx.lineTo(larg, Y(0)); ctx.stroke();
-  var ultimo = pts[pts.length - 1].v;
-  var corLinha = ultimo >= 0 ? '#34d399' : '#fb7185';
-  ctx.strokeStyle = corLinha; ctx.lineWidth = 2.4;
-  ctx.shadowColor = corLinha; ctx.shadowBlur = 8;
-  ctx.beginPath();
-  pts.forEach(function(p, i){ if(i === 0) ctx.moveTo(X(i), Y(p.v)); else ctx.lineTo(X(i), Y(p.v)); });
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = corLinha;
-  ctx.beginPath(); ctx.arc(X(pts.length - 1), Y(ultimo), 4, 0, 6.3); ctx.fill();
+  ctx.fillStyle = '#03101c'; ctx.fillRect(0, 0, larg, alt);
+  var d = grafico.dados;
+  var candles = d && d.par === grafico.par && d.tf === grafico.tf ? (d.candles || []) : [];
+  ctx.font = '10px system-ui, sans-serif';
+  if(!candles.length){
+    ctx.fillStyle = '#7d99b0'; ctx.textAlign = 'center';
+    ctx.fillText(grafico.erro || 'Carregando candles…', larg / 2, alt / 2);
+    ctx.textAlign = 'left';
+    return;
+  }
+  var eixo = 54, topo = 10, base = alt - 24;
+  var plotLarg = Math.max(80, larg - eixo - 8), plotAlt = base - topo;
+  var visiveis = Math.max(36, Math.min(64, Math.round(plotLarg / 5.6)));
+  visiveis = Math.min(visiveis, candles.length);
+  grafico.visiveis = visiveis;
+  grafico.maxDesloc = Math.max(0, candles.length - visiveis);
+  if(grafico.desloc > grafico.maxDesloc) grafico.desloc = grafico.maxDesloc;
+  if(grafico.desloc < 0) grafico.desloc = 0;
+  grafico.seguindo = grafico.desloc === 0;
+  var fim = candles.length - grafico.desloc;
+  var inicio = Math.max(0, fim - visiveis);
+  var janela = candles.slice(inicio, fim);
+  var slot = plotLarg / Math.max(1, janela.length);
+  grafico.slot = slot;
+  var min = Infinity, max = -Infinity;
+  janela.forEach(function(c){ if(c.l < min) min = c.l; if(c.h > max) max = c.h; });
+  (d.posicoes || []).forEach(function(p){
+    if(p.entrada < min) min = p.entrada;
+    if(p.entrada > max) max = p.entrada;
+  });
+  if(d.precoAtual < min) min = d.precoAtual;
+  if(d.precoAtual > max) max = d.precoAtual;
+  var amp = (max - min) || Math.max(1, max * 0.01);
+  min -= amp * 0.08; max += amp * 0.08; amp = max - min;
+  function X(i){ return 4 + slot * (i + 0.5); }
+  function Y(preco){ return topo + (max - preco) / amp * plotAlt; }
+  // Grade + eixo de precos a direita.
+  ctx.lineWidth = 1;
+  for(var g = 0; g <= 4; g++){
+    var precoGrade = min + amp * g / 4;
+    var yGrade = Y(precoGrade);
+    ctx.strokeStyle = 'rgba(125,211,252,.13)';
+    ctx.beginPath(); ctx.moveTo(4, yGrade); ctx.lineTo(4 + plotLarg, yGrade); ctx.stroke();
+    ctx.fillStyle = '#7d99b0'; ctx.textAlign = 'left';
+    ctx.fillText(fmt(precoGrade), 8 + plotLarg, yGrade + 3);
+  }
+  // Candles nas cores da OKX.
+  var corpoLarg = Math.max(2, Math.min(7, slot * 0.62));
+  janela.forEach(function(c, i){
+    var corVela = c.c >= c.o ? '#A3E635' : '#F6468B';
+    var x = X(i);
+    ctx.strokeStyle = corVela; ctx.fillStyle = corVela; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, Y(c.h)); ctx.lineTo(x, Y(c.l)); ctx.stroke();
+    var y1 = Y(Math.max(c.o, c.c)), y2 = Y(Math.min(c.o, c.c));
+    ctx.fillRect(x - corpoLarg / 2, y1, corpoLarg, Math.max(1.4, y2 - y1));
+  });
+  function linhaPreco(preco, corLinha, rotulo, yRotulo){
+    if(!isFinite(preco)) return;
+    var y = Y(preco);
+    if(y < topo - 2 || y > base + 2) return;
+    ctx.save();
+    ctx.strokeStyle = corLinha; ctx.fillStyle = corLinha; ctx.lineWidth = 1;
+    if(ctx.setLineDash) ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(4, y); ctx.lineTo(4 + plotLarg, y); ctx.stroke();
+    if(ctx.setLineDash) ctx.setLineDash([]);
+    ctx.textAlign = 'left';
+    ctx.fillText(rotulo, 7, Math.max(topo + 9, Math.min(base - 3, yRotulo == null ? y - 4 : yRotulo)));
+    ctx.restore();
+  }
+  (d.posicoes || []).forEach(function(p, i){
+    linhaPreco(p.entrada, '#f59e0b',
+      'entrada ' + nomeLimpo(p.nome) + ' ' + fmt(p.entrada), Y(p.entrada) - 4 - i * 11);
+  });
+  var ultima = candles[candles.length - 1];
+  linhaPreco(d.precoAtual, ultima.c >= ultima.o ? '#A3E635' : '#F6468B',
+    fmt(d.precoAtual), Y(d.precoAtual) - 4);
+  // Marcacoes de entrada/saida do historico dentro da janela visivel.
+  var passoMs = { '1m':60000, '5m':300000, '15m':900000, '1h':3600000 }[grafico.tf] || 900000;
+  (d.trades || []).forEach(function(t){
+    var idx = Math.floor((t.t - candles[0].t) / passoMs);
+    if(idx < inicio || idx >= fim) return;
+    var c = candles[idx], x = X(idx - inicio);
+    var inicial = String(t.nome || '?').charAt(0);
+    ctx.font = 'bold 9px system-ui, sans-serif'; ctx.textAlign = 'center';
+    if(t.tipo === 'BUY'){
+      var yb = Math.min(base - 12, Y(c.l) + 7);
+      ctx.fillStyle = '#A3E635';
+      ctx.beginPath(); ctx.moveTo(x, yb); ctx.lineTo(x - 4, yb + 6); ctx.lineTo(x + 4, yb + 6);
+      ctx.closePath(); ctx.fill();
+      ctx.fillText(inicial, x, Math.min(alt - 14, yb + 15));
+    } else if(t.tipo === 'SELL'){
+      var ys = Math.max(topo + 12, Y(c.h) - 7);
+      ctx.fillStyle = t.pnl != null && t.pnl < 0 ? '#F6468B' : '#A3E635';
+      ctx.beginPath(); ctx.moveTo(x, ys); ctx.lineTo(x - 4, ys - 6); ctx.lineTo(x + 4, ys - 6);
+      ctx.closePath(); ctx.fill();
+      ctx.fillText(inicial, x, Math.max(9, ys - 9));
+    }
+  });
+  ctx.font = '10px system-ui, sans-serif'; ctx.fillStyle = '#7d99b0';
+  [0, Math.floor((janela.length - 1) / 2), janela.length - 1].forEach(function(i, ordem){
+    if(!janela[i]) return;
+    ctx.textAlign = ordem === 0 ? 'left' : (ordem === 2 ? 'right' : 'center');
+    ctx.fillText(horaGrafico(janela[i].t, grafico.tf), X(i), alt - 7);
+  });
+  ctx.textAlign = 'left';
 }
+function ligarGestosGrafico(){
+  var cv = $('graficoCandles');
+  if(!cv || !cv.addEventListener || cv.dataset.ligado) return;
+  cv.dataset.ligado = '1';
+  cv.addEventListener('pointerdown', function(e){
+    grafico.arrastando = true;
+    grafico.inicioX = e.clientX || 0;
+    grafico.inicioDesloc = grafico.desloc;
+    cv.classList.add('arrastando');
+    if(cv.setPointerCapture && e.pointerId != null){
+      try { cv.setPointerCapture(e.pointerId); } catch(err) {}
+    }
+  });
+  cv.addEventListener('pointermove', function(e){
+    if(!grafico.arrastando) return;
+    var dx = (e.clientX || 0) - grafico.inicioX;
+    var novo = grafico.inicioDesloc + Math.round(dx / Math.max(3, grafico.slot || 6));
+    novo = Math.max(0, Math.min(grafico.maxDesloc || 0, novo));
+    if(novo !== grafico.desloc){
+      grafico.desloc = novo;
+      grafico.seguindo = novo === 0;
+      pintarChipsGrafico(); pintarStatusGrafico(); pintarGrafico();
+    }
+    if(e.preventDefault) e.preventDefault();
+  });
+  function soltar(){
+    grafico.arrastando = false;
+    cv.classList.remove('arrastando');
+  }
+  cv.addEventListener('pointerup', soltar);
+  cv.addEventListener('pointercancel', soltar);
+}
+
 function pintarOrdensAbertas(s){
   var abertas = (s.fichas || []).filter(function(f){ return f.posicao; });
   if(!abertas.length){ $('ordensAbertas').innerHTML = '<div class="vazio">nenhuma posição aberta</div>'; return; }
@@ -2327,6 +2626,8 @@ function pintarContagem(){
 (function(){
   pintarContagem();
   pintarRelogioGaveta();
+  ligarGestosGrafico();
+  if(window.addEventListener) window.addEventListener('resize', function(){ pintarGrafico(); });
   setInterval(function(){ pintarContagem(); pintarRelogioGaveta(); }, 1000);
   if(TOKEN){
     fetch('/api/state', { headers: H() }).then(function(r){
@@ -2350,16 +2651,11 @@ function resultadoDoDia() {
   const hoje = fmtDia.format(new Date());
   const vendas = tradeHistory.filter(t => t.tipo === 'SELL' && t.pnl != null &&
     fmtDia.format(new Date(t.t)) === hoje);
-  // v4.1.0: curva do P&L acumulado do dia (aba Hoje, linha simples)
-  let acum = 0;
-  const curva = vendas.slice().sort((a, b) => a.t - b.t)
-    .map(t => { acum += t.pnl; return { t: t.t, pnlAcum: Number(acum.toFixed(6)) }; });
   return {
     pnl: Number(vendas.reduce((s, t) => s + t.pnl, 0).toFixed(6)),
     wins: vendas.filter(t => t.pnl > 0).length,
     losses: vendas.filter(t => t.pnl < 0).length,
     meta: CONFIG.META_DIA_USDT,
-    curva,
   };
 }
 
@@ -2421,7 +2717,97 @@ function planilhaDiaria() {
   };
 }
 
-// v4.1.0: grafico de candles REMOVIDO a pedido do Gleydson.
+
+// v4.5.0 — GRAFICO DE CANDLES AO VIVO (aba Hoje). Rota propria
+// autenticada GET /api/grafico?par=OKB-USDT&tf=15m; nao entra no
+// /api/state pra OKX lenta nunca travar o painel inteiro. Busca 200
+// velas publicas, cache de 8s por par+timeframe, timeout de 5s e
+// ultimo dado bom como reserva se a OKX falhar.
+const GRAFICO_TFS = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1H' };
+const graficoCache = new Map();  // par|tf -> { t, dados }
+const graficoBuscas = new Map(); // par|tf -> Promise (deduplica refresh)
+function opcoesGrafico() {
+  const opcoes = [], vistos = new Set();
+  const abertas = TIME.filter(ia => ia.posicao)
+    .slice().sort((a, b) => (b.posicao.abertura || 0) - (a.posicao.abertura || 0));
+  for (const ia of abertas) {
+    if (vistos.has(ia.posicao.par)) continue;
+    vistos.add(ia.posicao.par);
+    const nomes = abertas.filter(x => x.posicao.par === ia.posicao.par).map(x => x.nome);
+    opcoes.push({ par: ia.posicao.par, tipo: 'posicao',
+      rotulo: ia.posicao.par.replace('-USDT', '/USDT') + ' · ' + nomes.join('+') });
+  }
+  if (state.melhor && state.melhor.par && !vistos.has(state.melhor.par)) {
+    vistos.add(state.melhor.par);
+    opcoes.push({ par: state.melhor.par, tipo: 'melhor',
+      rotulo: state.melhor.par.replace('-USDT', '/USDT') + ' · melhor' });
+  }
+  if (!vistos.has('BTC-USDT')) {
+    opcoes.push({ par: 'BTC-USDT', tipo: 'btc', rotulo: 'BTC/USDT' });
+  }
+  return opcoes;
+}
+async function dadosGrafico(par, tf) {
+  const bar = GRAFICO_TFS[tf];
+  const chave = par + '|' + tf;
+  const cache = graficoCache.get(chave);
+  if (cache && Date.now() - cache.t < 8000) {
+    return { ...cache.dados, opcoes: opcoesGrafico(), cache: true, stale: false };
+  }
+  if (graficoBuscas.has(chave)) return graficoBuscas.get(chave);
+  const busca = (async () => {
+    try {
+      const path = '/api/v5/market/candles?instId=' + encodeURIComponent(par) +
+        '&bar=' + bar + '&limit=200';
+      const res = await fetchComTimeout(OKX.BASE + path, null, 5000);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const json = await res.json();
+      if (json.code !== '0' || !Array.isArray(json.data)) {
+        throw new Error('OKX ' + (json.msg || json.code || 'sem candles'));
+      }
+      const porTempo = new Map();
+      for (const c of json.data) {
+        const vela = { t: Number(c[0]), o: Number(c[1]), h: Number(c[2]),
+          l: Number(c[3]), c: Number(c[4]), v: Number(c[6]) || 0 };
+        if ([vela.t, vela.o, vela.h, vela.l, vela.c].every(Number.isFinite)) {
+          porTempo.set(vela.t, vela);
+        }
+      }
+      const candles = [...porTempo.values()].sort((a, b) => a.t - b.t).slice(-200);
+      if (candles.length < 2) throw new Error('OKX devolveu candles insuficientes');
+      const precoAtual = candles[candles.length - 1].c;
+      const dados = {
+        par, tf, bar, candles,
+        opcoes: opcoesGrafico(),
+        posicoes: TIME.filter(ia => ia.posicao && ia.posicao.par === par).map(ia => ({
+          nome: ia.nome, entrada: ia.posicao.entrada,
+          abertura: ia.posicao.abertura || null, precoAtual,
+        })),
+        trades: tradeHistory.filter(t => t.par === par &&
+            (t.tipo === 'BUY' || t.tipo === 'SELL')).slice(0, 120)
+          .map(t => ({ t: t.t, tipo: t.tipo, preco: t.preco,
+            pnl: t.pnl == null ? null : t.pnl, nome: t.nome || null })),
+        precoAtual,
+        atualizadoEm: Date.now(),
+        cache: false, stale: false,
+      };
+      graficoCache.set(chave, { t: Date.now(), dados });
+      return dados;
+    } catch (e) {
+      const velho = graficoCache.get(chave);
+      if (velho) {
+        return { ...velho.dados, opcoes: opcoesGrafico(), cache: true,
+          stale: true, erro: 'OKX falhou agora (' + e.message + '); mostrando o último dado bom.' };
+      }
+      throw e;
+    } finally {
+      graficoBuscas.delete(chave);
+    }
+  })();
+  graficoBuscas.set(chave, busca);
+  return busca;
+}
+
 
 // ─────────────── SERVIDOR E ROTAS ───────────────
 const server = http.createServer(async (req, res) => {
@@ -2497,6 +2883,23 @@ const server = http.createServer(async (req, res) => {
     }
     if (rota === '/api/planilha-diaria' && req.method === 'GET') {
       mandarJSON(res, 200, planilhaDiaria()); return;
+    }
+    if (rota === '/api/grafico' && req.method === 'GET') {
+      const u = new URL(req.url, 'http://x');
+      const tf = u.searchParams.get('tf') || '15m';
+      const par = (u.searchParams.get('par') || (opcoesGrafico()[0] || {}).par || 'BTC-USDT').toUpperCase();
+      if (!Object.prototype.hasOwnProperty.call(GRAFICO_TFS, tf)) {
+        mandarJSON(res, 400, { erro: 'timeframe invalido — use 1m, 5m, 15m ou 1h' }); return;
+      }
+      if (!/^[A-Z0-9]{2,20}-USDT$/.test(par)) {
+        mandarJSON(res, 400, { erro: 'par invalido — esperado algo como BTC-USDT' }); return;
+      }
+      try {
+        mandarJSON(res, 200, await dadosGrafico(par, tf));
+      } catch (e) {
+        mandarJSON(res, 502, { erro: 'nao consegui buscar candles na OKX: ' + e.message });
+      }
+      return;
     }
     if (rota === '/api/time' && req.method === 'GET') {
       mandarJSON(res, 200, TIME.map(fichaDoTime)); return;
@@ -2612,7 +3015,7 @@ if (!TEM_ZAP && !TEM_TG) {
       if (agora - ultimoBeat >= 12 * 3600 * 1000) {
         ultimoBeat = agora;
         const pausadas = TIME.filter(i => i.pausado).map(i => i.nome);
-        await notificar('🤖 ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
+        await notificar('📊' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
           ' · P&L ' + (state.realizado >= 0 ? '+' : '') + state.realizado.toFixed(4) + ' USDT · ' +
           (state.modoReal ? 'REAL 🔴' : 'SIMULADO') +
           (state.botLigado ? '' : ' · ⚠️ BOT DESLIGADO') +
