@@ -1,5 +1,14 @@
 // ═══════════════════════════════════════════════════════════
-//  ONYX AI v4.5.0 — server.js
+//  ONYX AI v4.5.1 — server.js
+//  v4.5.1: GRAFICO CABE E ROLA NO IPHONE — espacador interno no
+//  fim da area rolavel (o Safari ignora o padding-bottom do
+//  conteiner de rolagem e o grafico ficava atras do botao fixo),
+//  canvas mais baixo (204px; 184px em tela baixa), rotulos de
+//  entrada (esquerda) e preco atual (direita) com fundo discreto
+//  e separacao vertical minima, e gesto no grafico decidido pela
+//  direcao: horizontal move velas, vertical rola a aba.
+//  So CSS/JS do grafico; motor/estrategias/VULCAN/travas/
+//  memoria/Telegram/PWA INTOCADOS.
 //  v4.5.0: GRAFICO DE CANDLES AO VIVO na aba Hoje, no lugar da
 //  linha verde da curva do dia (planilha diaria continua). Candles
 //  reais da OKX publica (200 velas, cache curto de 8s, timeout 5s,
@@ -1447,9 +1456,9 @@ async function vigiarPosicoes() {
 }
 
 // ---------- BOOT ----------
-log('INFO', 'ONYX AI v4.5.0 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
+log('INFO', 'ONYX AI v4.5.1 — painel fiel a foto (modulos ao redor do nucleo) no ar: ' + TIME.map(i => i.nome).join(' · '));
 log('INFO', 'Chaves OKX: ' + (CHAVES_OK ? 'cadastradas — travas do REAL ativas (stake max ' + CONFIG.REAL_STAKE_MAX_USDT + ' USDT, perda dia max ' + CONFIG.REAL_PERDA_DIA_MAX_USDT + ' USDT, stop algo na OKX); DEMO continua padrao' : 'ausentes — operando em DEMO (SIMULADO)'));
-log('INFO', 'Estrategias v4.5.0: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
+log('INFO', 'Estrategias v4.5.1: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no lugar do FALCON (EMA20+' + CONFIG.KELTNER_MULT + 'xATR14, preco>EMA50)' : 'DESLIGADA (KELTNER_ATIVA=0)') +
             ' · FALCON ' + (CONFIG.FALCON_ATIVO ? 'reativado (FALCON_ATIVO=1)' : 'aposentado (placar historico preservado)') +
             ' · MATRIX FUNDO DUPLO ' + (CONFIG.MATRIX_ATIVA ? 'ativa' : 'DESLIGADA (MATRIX_ATIVA=0)') +
             ' · filtro 2o fundo mais alto ' + (CONFIG.MATRIX_FUNDO2_ALTO ? 'LIGADO' : 'desligado (MATRIX_FUNDO2_ALTO=0)') +
@@ -1457,7 +1466,7 @@ log('INFO', 'Estrategias v4.5.0: KELTNER ' + (CONFIG.KELTNER_ATIVA ? 'ATIVA no l
 log('INFO', 'Modo: SIMULADO 🔒 (real só pelo painel, e cada restart volta pra cá) · Radar: ' +
             CONFIG.RADAR_PARES + ' moedas · ciclo ' + (CONFIG.CICLO_MS / 60000) + ' min' +
             ' · USDT por IA: ' + TIME.map(i => i.usdt).join('/'));
-state.ultimaMsg = 'v4.5.0 no ar — primeira varredura em andamento…';
+state.ultimaMsg = 'v4.5.1 no ar — primeira varredura em andamento…';
 (async () => { // v3.0.6: memoria primeiro, operacao depois
   await carregarEstado();
   sincronizar();
@@ -1561,7 +1570,12 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 #topo,#avisoReal,#aviso,#ticker,#palco,#sessao,.abas{flex:none}
 /* v4.1.4: so o conteudo da aba rola (flex:1 + min-height:0 dentro do
    #app.aberto em coluna); padding inferior reserva o botao fixo */
-#conteudoAbas{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding-bottom:calc(104px + env(safe-area-inset-bottom));position:relative;z-index:1}
+#conteudoAbas{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding-bottom:8px;position:relative;z-index:1}
+/* v4.5.1: o Safari ignora/clipa o padding-bottom do conteiner de
+   rolagem, entao a reserva do botao fixo (altura ~48px + bottom
+   12px + safe-area) vai num espacador DENTRO do conteudo: o fim
+   da aba rola inteiro acima do botao, com folga de ~24px. */
+#espacoBotao{height:calc(84px + env(safe-area-inset-bottom));flex:none}
 /* topo fino igual a foto */
 #topo{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 14px 6px;background:rgba(4,16,26,.65)}
 #btnMenu{background:none;border:none;color:#38bdf8;font-size:18px;cursor:pointer;padding:2px 4px;line-height:1}
@@ -1676,7 +1690,8 @@ body{background:radial-gradient(700px 520px at 50% 300px,#0a2f47 0%,#051826 48%,
 .grafico-chip.ativo{background:rgba(245,158,11,.22);border-color:#f59e0b;color:#fff}
 .grafico-chip.tf.ativo{background:rgba(56,189,248,.22);border-color:#38bdf8}
 .grafico-chip:disabled{opacity:.42;cursor:default}
-#graficoCandles{width:100%;max-width:100%;height:218px;display:block;margin-top:8px;background:#03101c;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none}
+#graficoCandles{width:100%;max-width:100%;height:204px;display:block;margin-top:8px;background:#03101c;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+@media(max-height:700px){#graficoCandles{height:184px}}
 #graficoCandles.arrastando{cursor:grabbing}
 #graficoRodape{min-height:16px;margin-top:6px;font-size:10.5px;line-height:1.45;color:#7d99b0;overflow-wrap:anywhere}
 .linha{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid rgba(125,211,252,.1);font-size:12px;color:#a9c6dc}
@@ -1727,7 +1742,7 @@ const PAINEL_CORPO = `<body>
 <div id="login">
   <img class="logo-login" src="${LOGO_ONYX_AI}" alt="Logo ONYX AI">
   <h1>ONYX<span> AI</span></h1>
-  <p>ONYX AI v4.5.0 · MATRIXGOLD · acesso restrito</p>
+  <p>ONYX AI v4.5.1 · MATRIXGOLD · acesso restrito</p>
   <input id="token" type="password" placeholder="token de acesso" onkeydown="if(event.key==='Enter')entrar()">
   <button id="btnEntrar" onclick="entrar()">ENTRAR</button>
 </div>
@@ -1747,7 +1762,7 @@ const PAINEL_CORPO = `<body>
       <img class="gv-logo" src="${LOGO_ONYX_AI}" alt="Logo ONYX AI">
       <div>
         <div class="gv-marca">ONYX<span> AI</span></div>
-        <div class="gv-versao">MATRIXGOLD · v4.5.0</div>
+        <div class="gv-versao">MATRIXGOLD · v4.5.1</div>
       </div>
     </div>
     <div class="gv-itens">
@@ -1783,7 +1798,7 @@ const PAINEL_CORPO = `<body>
         <div>Modo <b id="menuModo">DEMO · SIMULADO</b> · Ciclos <b id="menuCiclos">—</b></div>
         <div>Placar <b id="menuWl">—</b></div>
         <div>Radar <b id="menuRadar">—</b> · Ciclo <b id="menuCiclo">—</b></div>
-        <div>ONYX AI v4.5.0 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
+        <div>ONYX AI v4.5.1 · OKX spot · estratégias testadas em backtest · sem binárias, sem gale</div>
       </div>
     </div>
     <div class="gv-rodape">
@@ -1858,6 +1873,7 @@ const PAINEL_CORPO = `<body>
     <div id="atividadeLogs"><div class="vazio">sem logs</div></div>
   </div>
   <div class="rodape" id="rodape">ONYX AI · OKX SPOT · DEMO</div>
+  <div id="espacoBotao" aria-hidden="true"></div>
   </div>
   <section id="planilhaDiaria" aria-label="Planilha diária">
     <div class="pl-topo">
@@ -2398,7 +2414,7 @@ function horaGrafico(t, tf){
 function pintarGrafico(){
   var cv = $('graficoCandles');
   if(!cv || !cv.getContext) return;
-  var larg = cv.clientWidth || 344, alt = 218, dpr = window.devicePixelRatio || 1;
+  var larg = cv.clientWidth || 344, alt = cv.clientHeight || 204, dpr = window.devicePixelRatio || 1;
   var largPx = Math.round(larg * dpr), altPx = Math.round(alt * dpr);
   if(cv.width !== largPx || cv.height !== altPx){ cv.width = largPx; cv.height = altPx; }
   var ctx = cv.getContext('2d');
@@ -2460,26 +2476,53 @@ function pintarGrafico(){
     var y1 = Y(Math.max(c.o, c.c)), y2 = Y(Math.min(c.o, c.c));
     ctx.fillRect(x - corpoLarg / 2, y1, corpoLarg, Math.max(1.4, y2 - y1));
   });
-  function linhaPreco(preco, corLinha, rotulo, yRotulo){
+  // v4.5.1: rotulos sem sobreposicao — entrada a ESQUERDA, preco
+  // atual a DIREITA (junto do eixo), cada um com fundo discreto e
+  // separacao vertical minima de 15px entre rotulos do mesmo lado.
+  var rotulosUsados = { esq:[], dir:[] };
+  function yRotuloLivre(yDesejado, lado){
+    var y = Math.max(topo + 10, Math.min(base - 4, yDesejado));
+    var usados = rotulosUsados[lado];
+    for(var t = 0; t < 8; t++){
+      var conflito = false;
+      for(var u = 0; u < usados.length; u++){
+        if(Math.abs(usados[u] - y) < 15){ conflito = true; break; }
+      }
+      if(!conflito) break;
+      y += 15;
+      if(y > base - 4) y = Math.max(topo + 10, y - 30);
+    }
+    usados.push(y);
+    return y;
+  }
+  function linhaPreco(preco, corLinha, rotulo, lado){
     if(!isFinite(preco)) return;
     var y = Y(preco);
     if(y < topo - 2 || y > base + 2) return;
     ctx.save();
-    ctx.strokeStyle = corLinha; ctx.fillStyle = corLinha; ctx.lineWidth = 1;
+    ctx.strokeStyle = corLinha; ctx.lineWidth = 1;
     if(ctx.setLineDash) ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.moveTo(4, y); ctx.lineTo(4 + plotLarg, y); ctx.stroke();
     if(ctx.setLineDash) ctx.setLineDash([]);
-    ctx.textAlign = 'left';
-    ctx.fillText(rotulo, 7, Math.max(topo + 9, Math.min(base - 3, yRotulo == null ? y - 4 : yRotulo)));
+    ctx.font = 'bold 10px system-ui, sans-serif';
+    var yR = yRotuloLivre(y - 5, lado);
+    var largTexto = ctx.measureText ? ctx.measureText(rotulo).width : rotulo.length * 6;
+    var xTexto = lado === 'dir' ? (4 + plotLarg - 4 - largTexto) : 7;
+    ctx.fillStyle = 'rgba(3,15,26,.82)';
+    ctx.fillRect(xTexto - 3, yR - 10, largTexto + 6, 14);
+    ctx.strokeStyle = corLinha; ctx.lineWidth = .6;
+    if(ctx.strokeRect) ctx.strokeRect(xTexto - 3, yR - 10, largTexto + 6, 14);
+    ctx.fillStyle = corLinha; ctx.textAlign = 'left';
+    ctx.fillText(rotulo, xTexto, yR);
     ctx.restore();
   }
-  (d.posicoes || []).forEach(function(p, i){
+  (d.posicoes || []).forEach(function(p){
     linhaPreco(p.entrada, '#f59e0b',
-      'entrada ' + nomeLimpo(p.nome) + ' ' + fmt(p.entrada), Y(p.entrada) - 4 - i * 11);
+      'entrada ' + nomeLimpo(p.nome) + ' ' + fmt(p.entrada), 'esq');
   });
   var ultima = candles[candles.length - 1];
   linhaPreco(d.precoAtual, ultima.c >= ultima.o ? '#A3E635' : '#F6468B',
-    fmt(d.precoAtual), Y(d.precoAtual) - 4);
+    fmt(d.precoAtual), 'dir');
   // Marcacoes de entrada/saida do historico dentro da janela visivel.
   var passoMs = { '1m':60000, '5m':300000, '15m':900000, '1h':3600000 }[grafico.tf] || 900000;
   (d.trades || []).forEach(function(t){
@@ -2516,16 +2559,31 @@ function ligarGestosGrafico(){
   cv.dataset.ligado = '1';
   cv.addEventListener('pointerdown', function(e){
     grafico.arrastando = true;
+    grafico.direcao = null; // v4.5.1: 'h' move velas, 'v' rola a aba
     grafico.inicioX = e.clientX || 0;
+    grafico.inicioY = e.clientY || 0;
     grafico.inicioDesloc = grafico.desloc;
-    cv.classList.add('arrastando');
-    if(cv.setPointerCapture && e.pointerId != null){
-      try { cv.setPointerCapture(e.pointerId); } catch(err) {}
-    }
+    grafico.pointerId = e.pointerId;
+    // Sem capturar o ponteiro ainda: gesto vertical precisa
+    // virar rolagem da aba (o navegador manda pointercancel).
   });
   cv.addEventListener('pointermove', function(e){
     if(!grafico.arrastando) return;
     var dx = (e.clientX || 0) - grafico.inicioX;
+    var dy = (e.clientY || 0) - grafico.inicioY;
+    if(!grafico.direcao){
+      if(Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+      grafico.direcao = Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v';
+      if(grafico.direcao === 'h'){
+        cv.classList.add('arrastando');
+        if(cv.setPointerCapture && grafico.pointerId != null){
+          try { cv.setPointerCapture(grafico.pointerId); } catch(err) {}
+        }
+      }
+    }
+    // Gesto vertical: nao captura nem bloqueia — a aba rola
+    // (touch-action:pan-y entrega a rolagem pro navegador).
+    if(grafico.direcao !== 'h') return;
     var novo = grafico.inicioDesloc + Math.round(dx / Math.max(3, grafico.slot || 6));
     novo = Math.max(0, Math.min(grafico.maxDesloc || 0, novo));
     if(novo !== grafico.desloc){
@@ -3015,7 +3073,7 @@ if (!TEM_ZAP && !TEM_TG) {
       if (agora - ultimoBeat >= 12 * 3600 * 1000) {
         ultimoBeat = agora;
         const pausadas = TIME.filter(i => i.pausado).map(i => i.nome);
-        await notificar('📊' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
+        await notificar('📊 ' + state.ciclos + ' ciclos · W/L ' + state.wins + '/' + state.losses +
           ' · P&L ' + (state.realizado >= 0 ? '+' : '') + state.realizado.toFixed(4) + ' USDT · ' +
           (state.modoReal ? 'REAL 🔴' : 'SIMULADO') +
           (state.botLigado ? '' : ' · ⚠️ BOT DESLIGADO') +
